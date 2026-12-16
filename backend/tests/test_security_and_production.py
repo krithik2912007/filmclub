@@ -152,3 +152,38 @@ def test_razorpay_test_mode_only_guard_rejects_live_keys(settings):
 
     settings.RAZORPAY_KEY_ID = 'rzp_test_preview_safe'
     assert get_razorpay_credentials() == ('rzp_test_preview_safe', 'some_secret')
+
+
+def test_production_cloudinary_storage_activated_only_when_configured():
+    base_env = {
+        'SECRET_KEY': 'unit-test-only-long-random-production-secret-key-2027',
+        'CLOUDINARY_URL': '',
+        'CLOUDINARY_CLOUD_NAME': '',
+        'CLOUDINARY_API_KEY': '',
+        'CLOUDINARY_API_SECRET': '',
+    }
+    with patch.dict(os.environ, base_env, clear=False):
+        import config.settings.production as prod_mod
+        importlib.reload(prod_mod)
+        assert prod_mod.STORAGES['default']['BACKEND'] == 'django.core.files.storage.FileSystemStorage'
+
+    with patch.dict(
+        os.environ,
+        {
+            **base_env,
+            'CLOUDINARY_URL': 'cloudinary://1234567890:sample_api_secret@demo_cloud',
+        },
+        clear=False,
+    ):
+        import config.settings.production as prod_mod
+        importlib.reload(prod_mod)
+        assert prod_mod.STORAGES['default']['BACKEND'] == 'cloudinary_storage.storage.MediaCloudinaryStorage'
+        assert prod_mod.STORAGES['staticfiles']['BACKEND'] == 'whitenoise.storage.CompressedStaticFilesStorage'
+        assert prod_mod.CLOUDINARY_STORAGE == {
+            'CLOUD_NAME': 'demo_cloud',
+            'API_KEY': '1234567890',
+            'API_SECRET': 'sample_api_secret',
+            'SECURE': True,
+        }
+        assert 'cloudinary_storage' in prod_mod.INSTALLED_APPS
+        assert 'cloudinary' in prod_mod.INSTALLED_APPS

@@ -1,4 +1,5 @@
 import os
+from urllib.parse import unquote, urlparse
 import dj_database_url
 from .base import *  # noqa: F403, F405
 
@@ -18,9 +19,48 @@ if DATABASE_URL:  # noqa: F405
         'default': dj_database_url.parse(DATABASE_URL, conn_max_age=60, ssl_require=ssl_req),  # noqa: F405
     }
 
+def _resolve_cloudinary_storage() -> dict[str, object] | None:
+    raw_url = os.environ.get('CLOUDINARY_URL', '').strip()
+    if raw_url and 'replace_with' not in raw_url.lower():
+        parsed = urlparse(raw_url)
+        cloud_name = (parsed.hostname or '').strip()
+        api_key = unquote(parsed.username or '').strip()
+        api_secret = unquote(parsed.password or '').strip()
+        if cloud_name and api_key and api_secret:
+            return {
+                'CLOUD_NAME': cloud_name,
+                'API_KEY': api_key,
+                'API_SECRET': api_secret,
+                'SECURE': True,
+            }
+
+    cloud_name = os.environ.get('CLOUDINARY_CLOUD_NAME', '').strip()
+    api_key = os.environ.get('CLOUDINARY_API_KEY', '').strip()
+    api_secret = os.environ.get('CLOUDINARY_API_SECRET', '').strip()
+    if cloud_name and api_key and api_secret:
+        return {
+            'CLOUD_NAME': cloud_name,
+            'API_KEY': api_key,
+            'API_SECRET': api_secret,
+            'SECURE': True,
+        }
+    return None
+
+
+_cloudinary_cfg = _resolve_cloudinary_storage()
+if _cloudinary_cfg:
+    CLOUDINARY_STORAGE = _cloudinary_cfg
+    for _app in ('cloudinary_storage', 'cloudinary'):
+        if _app not in INSTALLED_APPS:  # noqa: F405
+            INSTALLED_APPS = [*INSTALLED_APPS, _app]  # noqa: F405
+
 STORAGES = {
     'default': {
-        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'BACKEND': (
+            'cloudinary_storage.storage.MediaCloudinaryStorage'
+            if _cloudinary_cfg
+            else 'django.core.files.storage.FileSystemStorage'
+        ),
     },
     'staticfiles': {
         'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage',
