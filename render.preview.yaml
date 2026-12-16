@@ -1,0 +1,84 @@
+# Isolated Render configuration for REC Film Fest 2027 (Preview Instance)
+# Branch: desktop-prologue-preview
+# Does NOT modify or reference existing production service frames-27-film-club-rec.
+
+databases:
+  - name: rec-film-fest-2027-db
+    databaseName: rec_film_fest_2027
+    user: rec_filmfest_user
+    plan: free
+
+services:
+  - type: web
+    name: rec-film-fest-2027-api
+    runtime: python
+    rootDir: backend
+    branch: desktop-prologue-preview
+    plan: free
+    buildCommand: pip install -r requirements/production.txt && python manage.py collectstatic --noinput
+    startCommand: python manage.py migrate --noinput && python manage.py seed_official_events && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60
+    healthCheckPath: /api/health/
+    envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.production
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rec-film-fest-2027-db
+          property: connectionString
+      - key: DB_SSL_REQUIRE
+        value: "true"
+      - key: CROSS_SITE_COOKIES
+        value: "true"
+      - key: SERVE_MEDIA
+        value: "true"
+      - key: APP_DISPLAY_NAME
+        value: REC Film Fest 2027
+      - key: ALLOWED_HOSTS
+        value: rec-film-fest-2027-api.onrender.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://rec-film-fest-2027.onrender.com
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://rec-film-fest-2027.onrender.com
+      - key: FRONTEND_URL
+        value: https://rec-film-fest-2027.onrender.com
+      - key: RAZORPAY_TEST_MODE_ONLY
+        value: "true"
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: EMAIL_PROVIDER_API_KEY
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        value: noreply@filmclubrec.edu
+      - key: EMAIL_ALLOWED_RECIPIENTS
+        value: ""
+
+  - type: web
+    name: rec-film-fest-2027
+    runtime: static
+    branch: desktop-prologue-preview
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    pullRequestPreviewsEnabled: false
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://rec-film-fest-2027-api.onrender.com
+      - key: VITE_APP_TITLE
+        value: REC Film Fest 2027
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

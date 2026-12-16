@@ -1,23 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import type { EventItem } from '../data/events';
+import type { FestivalEvent, TitleFont } from '../types/api';
 
 interface BluRayDiscProps {
-  event: EventItem;
+  event: FestivalEvent;
   isActive: boolean;
   isFlipped: boolean;
   isHovered: boolean;
+  showInkRing?: boolean;
   pointerTilt?: { x: number; y: number };
+  dragSpin?: { x: number; y: number };
   sizePx?: number;
-  /** Rotates ONLY the printed label/artwork beneath fixed studio lighting (deg) */
   labelSpinDeg?: number;
-  /** 0..1 progressive hand-drawn ink scribble arc along top perimeter */
   scrollChargeProgress?: number;
-  /** Optional static 3D base perspective tilt (e.g. peeking bottom disc) */
   baseTilt3D?: { x: number; y: number; z?: number };
+  /** Optional local blob URL preview while admin selects a new disc image before saving */
+  previewImageUrl?: string | null;
 }
 
-const FONT_MAP: Record<EventItem['palette']['titleFont'], string> = {
+const FONT_MAP: Record<TitleFont, string> = {
   condensed: '"Bebas Neue", Impact, sans-serif',
   bodoni: '"Bodoni Moda", Georgia, serif',
   syne: '"Syne", sans-serif',
@@ -26,9 +27,6 @@ const FONT_MAP: Record<EventItem['palette']['titleFont'], string> = {
   stencil: '"Bebas Neue", "Syne", sans-serif',
 };
 
-/**
- * Full-loop 10fps hand-drawn scribble halo for hovered carousel discs.
- */
 const SCRIBBLE_FRAMES: Array<[string, string]> = [
   [
     'M 94,484 C 30,378 30,202 138,98 C 250,-4 440,10 528,124 C 612,234 604,420 494,514 C 394,598 224,590 144,534',
@@ -48,10 +46,6 @@ const SCRIBBLE_FRAMES: Array<[string, string]> = [
   ],
 ];
 
-/**
- * Clockwise upper-arch hand-drawn ink paths (9 o'clock -> 12 -> 3 o'clock)
- * used for progressive scroll-to-advance drawing on the bottom peeking disc.
- */
 const PROGRESS_SCRIBBLE_FRAMES: Array<[string, string]> = [
   [
     'M 18,340 C 12,188 118,24 316,12 C 492,2 622,148 624,335',
@@ -71,36 +65,11 @@ const PROGRESS_SCRIBBLE_FRAMES: Array<[string, string]> = [
   ],
 ];
 
-function DiscArtwork({ event }: { event: EventItem }) {
-  const { palette, id } = event;
-  const uid = id.replace(/[^a-z0-9]/gi, '');
+function DiscArtwork({ event, uid }: { event: FestivalEvent; uid: string }) {
+  const accent = event.disc_accent || '#E9C68D';
+  const bgSecondary = event.disc_bg_secondary || '#C83B28';
 
-  switch (palette.motif) {
-    case 'cinewars':
-      return (
-        <g>
-          <rect x="0" y="0" width="600" height="600" fill={`url(#base-grad-${uid})`} />
-          <polygon
-            points="90,0 590,210 590,410 20,250"
-            fill={`url(#beam-${uid})`}
-            opacity="0.72"
-          />
-          <path
-            d="M 0,318 Q 190,288 330,312 T 600,298 L 600,600 L 0,600 Z"
-            fill={`url(#lower-grad-${uid})`}
-            opacity="0.92"
-          />
-          <g opacity="0.16" fill={palette.accent}>
-            {Array.from({ length: 14 }).map((_, i) => (
-              <rect key={i} x={45 + i * 38} y="156" width="16" height="10" rx="1.5" />
-            ))}
-          </g>
-          <circle cx="395" cy="188" r="82" fill="none" stroke={palette.accent} strokeWidth="0.9" opacity="0.28" />
-          <circle cx="395" cy="188" r="44" fill={palette.accent} opacity="0.12" />
-          <line x1="0" y1="312" x2="600" y2="312" stroke={palette.accent} strokeWidth="0.8" opacity="0.38" />
-        </g>
-      );
-
+  switch (event.disc_motif) {
     case 'nalaiya':
       return (
         <g>
@@ -109,17 +78,12 @@ function DiscArtwork({ event }: { event: EventItem }) {
           <circle cx="300" cy="235" r="185" fill={`url(#beam-${uid})`} opacity="0.76" />
           <path
             d="M 125,130 L 165,130 M 125,130 L 125,170 M 475,130 L 435,130 M 475,130 L 475,170"
-            stroke={palette.accent}
+            stroke={accent}
             strokeWidth="1.3"
             fill="none"
             opacity="0.45"
           />
-          <path
-            d="M 225,322 C 232,265 256,225 292,225 C 328,225 352,258 362,322 Z"
-            fill="#090C12"
-            opacity="0.78"
-          />
-          <line x1="0" y1="322" x2="600" y2="322" stroke={palette.bgSecondary} strokeWidth="1.6" opacity="0.75" />
+          <line x1="0" y1="322" x2="600" y2="322" stroke={bgSecondary} strokeWidth="1.6" opacity="0.75" />
         </g>
       );
 
@@ -127,8 +91,8 @@ function DiscArtwork({ event }: { event: EventItem }) {
       return (
         <g>
           <rect x="0" y="0" width="600" height="316" fill={`url(#base-grad-${uid})`} />
-          <rect x="0" y="316" width="600" height="284" fill={palette.bgSecondary} />
-          <g stroke={palette.bgSecondary} strokeWidth="0.6" opacity="0.14">
+          <rect x="0" y="316" width="600" height="284" fill={bgSecondary} />
+          <g stroke={bgSecondary} strokeWidth="0.6" opacity="0.14">
             {[110, 150, 190, 230, 270].map((y) => (
               <line key={`h-${y}`} x1="40" y1={y} x2="560" y2={y} />
             ))}
@@ -142,32 +106,10 @@ function DiscArtwork({ event }: { event: EventItem }) {
               <polygon
                 key={i}
                 points={`${i * 56 - 20},318 ${i * 56 + 12},302 ${i * 56 + 34},302 ${i * 56 + 2},318`}
-                fill={palette.bgSecondary}
+                fill={bgSecondary}
               />
             ))}
           </g>
-          <text
-            x="150"
-            y="195"
-            fill={palette.accent}
-            fontSize="11"
-            fontFamily="IBM Plex Mono, monospace"
-            letterSpacing="2"
-            opacity="0.72"
-          >
-            INT. SOUNDSTAGE B — DAY
-          </text>
-          <text
-            x="150"
-            y="214"
-            fill={palette.bgSecondary}
-            fontSize="9"
-            fontFamily="IBM Plex Mono, monospace"
-            letterSpacing="1.5"
-            opacity="0.55"
-          >
-            CAMERA LOCKS ON 35MM ANAMORPHIC
-          </text>
         </g>
       );
 
@@ -177,15 +119,14 @@ function DiscArtwork({ event }: { event: EventItem }) {
           <rect x="0" y="0" width="600" height="600" fill={`url(#base-grad-${uid})`} />
           <circle cx="300" cy="240" r="240" fill={`url(#beam-${uid})`} opacity="0.58" />
           <g opacity="0.92">
-            <rect x="78" y="138" width="136" height="92" fill="#18323A" stroke={palette.accent} strokeWidth="1" strokeOpacity="0.45" />
-            <circle cx="132" cy="182" r="26" fill={palette.bgSecondary} opacity="0.4" />
-            <rect x="232" y="138" width="136" height="92" fill="#1F3E47" stroke={palette.accent} strokeWidth="1" strokeOpacity="0.6" />
-            <polygon points="248,225 300,158 352,225" fill={palette.accent} opacity="0.28" />
-            <rect x="386" y="138" width="136" height="92" fill="#2A4F59" stroke={palette.accent} strokeWidth="1" strokeOpacity="0.45" />
-            <rect x="424" y="160" width="60" height="48" fill={palette.accent} opacity="0.35" />
+            <rect x="78" y="138" width="136" height="92" fill="#18323A" stroke={accent} strokeWidth="1" strokeOpacity="0.45" />
+            <circle cx="132" cy="182" r="26" fill={bgSecondary} opacity="0.4" />
+            <rect x="232" y="138" width="136" height="92" fill="#1F3E47" stroke={accent} strokeWidth="1" strokeOpacity="0.6" />
+            <polygon points="248,225 300,158 352,225" fill={accent} opacity="0.28" />
+            <rect x="386" y="138" width="136" height="92" fill="#2A4F59" stroke={accent} strokeWidth="1" strokeOpacity="0.45" />
+            <rect x="424" y="160" width="60" height="48" fill={accent} opacity="0.35" />
           </g>
-          <rect x="20" y="305" width="560" height="2.2" fill={palette.bgSecondary} opacity="0.7" />
-          <ellipse cx="300" cy="306" rx="180" ry="10" fill={palette.accent} opacity="0.16" />
+          <rect x="20" y="305" width="560" height="2.2" fill={bgSecondary} opacity="0.7" />
         </g>
       );
 
@@ -193,35 +134,11 @@ function DiscArtwork({ event }: { event: EventItem }) {
       return (
         <g>
           <rect x="0" y="0" width="600" height="600" fill={`url(#base-grad-${uid})`} />
-          <polygon points="300,300 45,50 185,20" fill={palette.bgSecondary} opacity="0.12" />
-          <polygon points="300,300 415,20 555,50" fill={palette.bgSecondary} opacity="0.12" />
-          <circle cx="300" cy="200" r="118" fill="none" stroke={palette.bgSecondary} strokeWidth="1.2" opacity="0.32" />
-          <circle cx="300" cy="200" r="88" fill="none" stroke={palette.bgSecondary} strokeWidth="0.8" strokeDasharray="4 5" opacity="0.48" />
-          <text
-            x="300"
-            y="182"
-            textAnchor="middle"
-            fill={palette.bgSecondary}
-            fontSize="11"
-            fontFamily="IBM Plex Mono, monospace"
-            letterSpacing="3"
-            opacity="0.85"
-          >
-            ROUND 01 · 02 · 03
-          </text>
-          <text
-            x="300"
-            y="204"
-            textAnchor="middle"
-            fill={palette.accent}
-            fontSize="9"
-            fontFamily="IBM Plex Mono, monospace"
-            letterSpacing="2"
-            opacity="0.6"
-          >
-            ARCHIVE QUIZ · 24 FPS
-          </text>
-          <line x1="80" y1="318" x2="520" y2="318" stroke={palette.bgSecondary} strokeWidth="1.5" opacity="0.65" />
+          <polygon points="300,300 45,50 185,20" fill={bgSecondary} opacity="0.12" />
+          <polygon points="300,300 415,20 555,50" fill={bgSecondary} opacity="0.12" />
+          <circle cx="300" cy="200" r="118" fill="none" stroke={bgSecondary} strokeWidth="1.2" opacity="0.32" />
+          <circle cx="300" cy="200" r="88" fill="none" stroke={bgSecondary} strokeWidth="0.8" strokeDasharray="4 5" opacity="0.48" />
+          <line x1="80" y1="318" x2="520" y2="318" stroke={bgSecondary} strokeWidth="1.5" opacity="0.65" />
         </g>
       );
 
@@ -230,12 +147,27 @@ function DiscArtwork({ event }: { event: EventItem }) {
         <g>
           <rect x="0" y="0" width="600" height="600" fill={`url(#base-grad-${uid})`} />
           <circle cx="360" cy="210" r="240" fill={`url(#beam-${uid})`} opacity="0.52" />
-          <g fill={palette.bgSecondary} opacity="0.82">
+          <g fill={bgSecondary} opacity="0.82">
             <polygon points="235,152 241,168 258,168 244,178 249,194 235,184 221,194 226,178 212,168 229,168" />
             <polygon points="365,152 371,168 388,168 374,178 379,194 365,184 351,194 356,178 342,168 359,168" />
           </g>
-          <circle cx="300" cy="300" r="246" fill="none" stroke={palette.bgSecondary} strokeWidth="1" strokeDasharray="8 6" opacity="0.22" />
-          <line x1="90" y1="325" x2="510" y2="325" stroke={palette.bgSecondary} strokeWidth="1.5" opacity="0.35" />
+          <circle cx="300" cy="300" r="246" fill="none" stroke={bgSecondary} strokeWidth="1" strokeDasharray="8 6" opacity="0.22" />
+        </g>
+      );
+
+    case 'cinewars':
+    default:
+      return (
+        <g>
+          <rect x="0" y="0" width="600" height="600" fill={`url(#base-grad-${uid})`} />
+          <polygon points="90,0 590,210 590,410 20,250" fill={`url(#beam-${uid})`} opacity="0.72" />
+          <path
+            d="M 0,318 Q 190,288 330,312 T 600,298 L 600,600 L 0,600 Z"
+            fill={`url(#lower-grad-${uid})`}
+            opacity="0.92"
+          />
+          <circle cx="395" cy="188" r="82" fill="none" stroke={accent} strokeWidth="0.9" opacity="0.28" />
+          <line x1="0" y1="312" x2="600" y2="312" stroke={accent} strokeWidth="0.8" opacity="0.38" />
         </g>
       );
   }
@@ -246,18 +178,24 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
   isActive,
   isFlipped,
   isHovered,
+  showInkRing = false,
   pointerTilt = { x: 0, y: 0 },
+  dragSpin = { x: 0, y: 0 },
   sizePx = 440,
   labelSpinDeg = 0,
   scrollChargeProgress = 0,
   baseTilt3D,
+  previewImageUrl = null,
 }) => {
-  const uid = event.id.replace(/[^a-z0-9]/gi, '');
-  const titleFont = FONT_MAP[event.palette.titleFont];
+  const uid = `${event.id || 'draft'}-${event.slug || 'new'}`.replace(/[^a-z0-9]/gi, '');
+  const titleFont = FONT_MAP[event.disc_title_font] || FONT_MAP.condensed;
   const [scribbleFrame, setScribbleFrame] = useState(0);
 
+  const resolvedImage = previewImageUrl || event.disc_image_resolved || null;
   const isSpooling = scrollChargeProgress > 0.015;
-  const shouldAnimateInk = (isActive && isHovered) || isSpooling;
+  const isHaloVisible = (isActive && (isHovered || showInkRing)) && !isSpooling;
+  const shouldAnimateInk = isHaloVisible || isSpooling;
+  const isDraggingCenter = Math.abs(dragSpin.x) > 0.5 || Math.abs(dragSpin.y) > 0.5;
 
   useEffect(() => {
     if (!shouldAnimateInk) {
@@ -274,6 +212,12 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
   const [progOuter, progInner] = PROGRESS_SCRIBBLE_FRAMES[scribbleFrame];
   const clampedProgress = Math.max(0, Math.min(1, scrollChargeProgress));
 
+  const mainTitle = event.disc_title_main || event.official_name.toUpperCase();
+  const rimCredits =
+    event.rim_credits ||
+    `FILM FEST 2027 · FILM CLUB REC · ${event.official_name.toUpperCase()} · ₹${event.fee_rupees}`;
+  const rimFooter = event.rim_footer || 'FILM CLUB REC · JAN 22–23, 2027';
+
   return (
     <div
       className="relative select-none"
@@ -283,35 +227,17 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
         transformStyle: 'preserve-3d',
       }}
     >
-      {/* 10fps Stop-Motion Ink Scribble Halo on Hover (when not mid-spool) */}
-      <motion.svg
-        viewBox="0 0 640 640"
-        className="pointer-events-none absolute -inset-[5%] h-[110%] w-[110%]"
-        initial={false}
-        animate={{
-          opacity: isActive && isHovered && !isSpooling ? 0.96 : 0,
-          scale: isActive && isHovered ? 1.01 : 0.97,
-        }}
-        transition={{
-          opacity: { duration: 0.16 },
-          scale: { duration: 0.28, ease: [0.32, 0.72, 0, 1] },
-        }}
-      >
-        <path d={outerLoop} fill="none" stroke="#111111" strokeWidth="2.2" strokeLinecap="round" />
-        <path d={innerLoop} fill="none" stroke="#111111" strokeWidth="1.45" strokeLinecap="round" opacity="0.86" />
-      </motion.svg>
-
       {/* Progressive Hand-Drawn Double Ink Scribble Arc for Bottom Scroll-to-Advance */}
       {isSpooling && (
         <svg
           viewBox="0 0 640 640"
-          className="pointer-events-none absolute -inset-[5%] h-[110%] w-[110%]"
+          className="pointer-events-none absolute -inset-[5%] h-[110%] w-[110%] z-30"
           style={
             baseTilt3D
               ? {
-                  transform: `rotateX(${baseTilt3D.x}deg) rotateY(${baseTilt3D.y}deg) rotateZ(${baseTilt3D.z ?? 0}deg)`,
+                  transform: `translateZ(24px) rotateX(${baseTilt3D.x}deg) rotateY(${baseTilt3D.y}deg) rotateZ(${baseTilt3D.z ?? 0}deg)`,
                 }
-              : undefined
+              : { transform: 'translateZ(24px)' }
           }
         >
           <path
@@ -338,7 +264,7 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
         </svg>
       )}
 
-      {/* 3D Tilting & Flipping Physical Disc Body (lighting stays in room space while inner print rotates!) */}
+      {/* 3D Tilting, Center-Spinning & Flipping Physical Disc Body */}
       <motion.div
         className="relative h-full w-full"
         style={{ transformStyle: 'preserve-3d' }}
@@ -346,20 +272,37 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
           rotateY:
             (baseTilt3D?.y ?? 0) +
             (isFlipped ? 180 : 0) +
-            (isActive && isHovered ? pointerTilt.x * 11 : 0),
+            dragSpin.y +
+            (isActive && isHovered && !isDraggingCenter ? pointerTilt.x * 12 : 0),
           rotateX:
-            (baseTilt3D?.x ?? 0) + (isActive && isHovered ? -pointerTilt.y * 9 : 0),
+            (baseTilt3D?.x ?? 0) +
+            dragSpin.x +
+            (isActive && isHovered && !isDraggingCenter ? -pointerTilt.y * 10 : 0),
           rotateZ: baseTilt3D?.z ?? 0,
         }}
-        transition={{
-          rotateY: {
-            duration: isFlipped ? 0.72 : 0.22,
-            ease: [0.32, 0.72, 0, 1],
-          },
-          rotateX: { duration: 0.2, ease: 'easeOut' },
-          rotateZ: { duration: 0.2, ease: 'easeOut' },
-        }}
+        transition={
+          isDraggingCenter
+            ? { duration: 0.02, ease: 'linear' }
+            : {
+                rotateY: {
+                  duration: isFlipped ? 0.75 : 0.24,
+                  ease: [0.32, 0.72, 0, 1],
+                },
+                rotateX: { duration: 0.22, ease: 'easeOut' },
+                rotateZ: { duration: 0.22, ease: 'easeOut' },
+              }
+        }
       >
+        {/* Soft Perspective Ambient Drop Shadow Behind Disc */}
+        <div
+          className="pointer-events-none absolute inset-[2%] rounded-full"
+          style={{
+            transform: 'translateZ(-18px) translateY(14px)',
+            background:
+              'radial-gradient(circle, rgba(17,17,17,0.22) 48%, rgba(17,17,17,0.08) 68%, rgba(17,17,17,0) 76%)',
+            filter: 'blur(12px)',
+          }}
+        />
         {/* ================= FRONT PRINTED LABEL SIDE ================= */}
         <div
           className="absolute inset-0 h-full w-full"
@@ -377,15 +320,21 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
               </mask>
 
               <linearGradient id={`base-grad-${uid}`} x1="85%" y1="10%" x2="10%" y2="95%">
-                <stop offset="0%" stopColor={event.palette.bgPrimary} stopOpacity="0.92" />
-                <stop offset="52%" stopColor={event.palette.bgPrimary} />
+                <stop offset="0%" stopColor={event.disc_bg_primary || '#160D0E'} stopOpacity="0.92" />
+                <stop offset="52%" stopColor={event.disc_bg_primary || '#160D0E'} />
                 <stop offset="100%" stopColor="#070709" />
               </linearGradient>
 
               <linearGradient id={`lower-grad-${uid}`} x1="85%" y1="15%" x2="10%" y2="95%">
-                <stop offset="0%" stopColor={event.palette.bgSecondary} />
-                <stop offset="65%" stopColor={event.palette.bgSecondary} />
-                <stop offset="100%" stopColor="#5D1B12" />
+                <stop offset="0%" stopColor={event.disc_bg_secondary || '#C83B28'} />
+                <stop offset="65%" stopColor={event.disc_bg_secondary || '#C83B28'} />
+                <stop offset="100%" stopColor="#2A120E" />
+              </linearGradient>
+
+              <linearGradient id={`photo-scrim-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#000000" stopOpacity="0.45" />
+                <stop offset="45%" stopColor="#000000" stopOpacity="0.1" />
+                <stop offset="100%" stopColor="#000000" stopOpacity="0.65" />
               </linearGradient>
 
               <linearGradient id={`rim-grad-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -398,30 +347,37 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
 
               <linearGradient
                 id={`studio-sweep-${uid}`}
-                x1={`${68 + pointerTilt.x * 16}%`}
-                y1={`${4 + pointerTilt.y * 14}%`}
+                x1={`${68 + pointerTilt.x * 18 + (dragSpin.y * 0.25)}%`}
+                y1={`${4 + pointerTilt.y * 16 + (dragSpin.x * 0.25)}%`}
                 x2="16%"
                 y2="92%"
               >
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
-                <stop offset="22%" stopColor="#FFFFFF" stopOpacity="0.14" />
+                <stop offset="0%" stopColor="#FFF9E8" stopOpacity="0.38" />
+                <stop offset="22%" stopColor="#FFFFFF" stopOpacity="0.16" />
                 <stop offset="46%" stopColor="#FFFFFF" stopOpacity="0.02" />
-                <stop offset="68%" stopColor="#000000" stopOpacity="0.06" />
-                <stop offset="100%" stopColor="#000000" stopOpacity="0.28" />
+                <stop offset="68%" stopColor="#000000" stopOpacity="0.08" />
+                <stop offset="100%" stopColor="#000000" stopOpacity="0.30" />
               </linearGradient>
 
-              <linearGradient id={`softbox-bar-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-                <stop offset="44%" stopColor="#FFFFFF" stopOpacity="0" />
-                <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.16" />
-                <stop offset="56%" stopColor="#FFFFFF" stopOpacity="0" />
-                <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              <linearGradient
+                id={`softbox-bar-${uid}`}
+                x1={`${pointerTilt.x * 18}%`}
+                y1={`${pointerTilt.y * 14}%`}
+                x2="100%"
+                y2="100%"
+              >
+                <stop offset="0%" stopColor="#499FF5" stopOpacity="0.16" />
+                <stop offset="28%" stopColor="#FFFFFF" stopOpacity="0" />
+                <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0" />
+                <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0" />
+                <stop offset="100%" stopColor="#499FF5" stopOpacity="0.10" />
               </linearGradient>
 
               <radialGradient id={`beam-${uid}`} cx="58%" cy="32%" r="58%">
-                <stop offset="0%" stopColor={event.palette.accent} stopOpacity="0.54" />
-                <stop offset="58%" stopColor={event.palette.bgSecondary} stopOpacity="0.24" />
-                <stop offset="100%" stopColor={event.palette.bgPrimary} stopOpacity="0" />
+                <stop offset="0%" stopColor={event.disc_accent || '#E9C68D'} stopOpacity="0.54" />
+                <stop offset="58%" stopColor={event.disc_bg_secondary || '#C83B28'} stopOpacity="0.24" />
+                <stop offset="100%" stopColor={event.disc_bg_primary || '#160D0E'} stopOpacity="0" />
               </radialGradient>
 
               <radialGradient id={`hub-frost-${uid}`} cx="38%" cy="32%" r="62%">
@@ -436,9 +392,24 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
             </defs>
 
             <g mask={`url(#disc-mask-${uid})`}>
-              {/* ROTATING PRINT LAYER (spins beneath fixed studio glare & polycarbonate bevels!) */}
+              {/* ROTATING PRINT LAYER (uploaded disc image OR bespoke motif) */}
               <g transform={`rotate(${labelSpinDeg} 300 300)`}>
-                <DiscArtwork event={event} />
+                {resolvedImage ? (
+                  <g>
+                    <rect x="0" y="0" width="600" height="600" fill={event.disc_bg_primary || '#111111'} />
+                    <image
+                      href={resolvedImage}
+                      x="0"
+                      y="0"
+                      width="600"
+                      height="600"
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                    <rect x="0" y="0" width="600" height="600" fill={`url(#photo-scrim-${uid})`} />
+                  </g>
+                ) : (
+                  <DiscArtwork event={event} uid={uid} />
+                )}
 
                 {[130, 175, 220, 260].map((r) => (
                   <circle
@@ -455,87 +426,83 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
                 ))}
 
                 <text
-                  fill={event.palette.rimTextColor}
+                  fill={resolvedImage ? '#F3F2EE' : event.disc_rim_text_color || '#E9C68D'}
                   fontSize="7.4"
                   fontFamily="IBM Plex Mono, monospace"
                   fontWeight="500"
                   letterSpacing="2.4"
-                  opacity="0.72"
+                  opacity="0.78"
                 >
                   <textPath href={`#rim-top-${uid}`} startOffset="50%" textAnchor="middle">
-                    {event.rimCredits}
+                    {rimCredits}
                   </textPath>
                 </text>
 
                 <text
-                  fill={event.palette.rimTextColor}
+                  fill={resolvedImage ? '#F3F2EE' : event.disc_rim_text_color || '#E9C68D'}
                   fontSize="6.8"
                   fontFamily="IBM Plex Mono, monospace"
                   letterSpacing="2.4"
-                  opacity="0.55"
+                  opacity="0.62"
                 >
                   <textPath href={`#rim-bottom-${uid}`} startOffset="50%" textAnchor="middle">
-                    {event.rimFooter}
+                    {rimFooter}
                   </textPath>
                 </text>
 
                 <g>
-                  {event.discTitleTop && (
+                  {event.disc_title_top && (
                     <text
                       x="300"
                       y="404"
                       textAnchor="middle"
-                      fill={event.palette.titleColor}
+                      fill={resolvedImage ? '#F3F2EE' : event.disc_title_color || '#F3F2EE'}
                       fontSize="8.5"
                       fontFamily="IBM Plex Mono, monospace"
                       letterSpacing="3.4"
-                      opacity="0.74"
+                      opacity="0.78"
                     >
-                      {event.discTitleTop}
+                      {event.disc_title_top}
                     </text>
                   )}
 
                   <text
                     x="300"
-                    y={event.discTitleSub ? '450' : '462'}
+                    y={event.disc_title_sub ? '450' : '462'}
                     textAnchor="middle"
-                    fill={event.palette.titleColor}
+                    fill={resolvedImage ? '#F3F2EE' : event.disc_title_color || '#F3F2EE'}
                     fontFamily={titleFont}
                     fontSize={
-                      event.palette.titleFont === 'condensed' ||
-                      event.palette.titleFont === 'stencil'
-                        ? '58'
-                        : event.palette.titleFont === 'syne'
-                          ? '42'
-                          : '44'
+                      event.disc_title_font === 'condensed' || event.disc_title_font === 'stencil'
+                        ? mainTitle.length > 12
+                          ? '44'
+                          : '56'
+                        : mainTitle.length > 12
+                          ? '34'
+                          : '42'
                     }
-                    fontWeight={event.palette.titleFont === 'grotesque' ? '700' : '600'}
-                    letterSpacing={event.palette.titleFont === 'condensed' ? '2.5' : '-1'}
+                    fontWeight={event.disc_title_font === 'grotesque' ? '700' : '600'}
+                    letterSpacing={event.disc_title_font === 'condensed' ? '2.5' : '-1'}
                   >
-                    {event.discTitleMain}
+                    {mainTitle}
                   </text>
 
-                  {event.discTitleSub && (
+                  {event.disc_title_sub && (
                     <text
                       x="300"
                       y="490"
                       textAnchor="middle"
-                      fill={
-                        event.id === 'cinewars-27'
-                          ? event.palette.accent
-                          : event.palette.titleColor
-                      }
+                      fill={resolvedImage ? '#F3F2EE' : event.disc_title_color || '#F3F2EE'}
                       fontFamily={titleFont}
                       fontSize={
-                        event.palette.titleFont === 'condensed' ||
-                        event.palette.titleFont === 'stencil'
-                          ? '38'
-                          : '32'
+                        event.disc_title_font === 'condensed' || event.disc_title_font === 'stencil'
+                          ? '36'
+                          : '30'
                       }
                       fontWeight="600"
                       letterSpacing="2.5"
                     >
-                      {event.discTitleSub}
+                      {event.disc_title_sub}
                     </text>
                   )}
 
@@ -543,14 +510,14 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
                     x="300"
                     y="526"
                     textAnchor="middle"
-                    fill={event.palette.titleColor}
+                    fill={resolvedImage ? '#F3F2EE' : event.disc_title_color || '#F3F2EE'}
                     fontFamily="Cormorant Garamond, Georgia, serif"
                     fontSize="13.5"
                     fontWeight="600"
                     letterSpacing="2.4"
-                    opacity="0.88"
+                    opacity="0.9"
                   >
-                    FRAMES ’27 · REC
+                    FILM FEST 2027 · REC
                   </text>
                 </g>
               </g>
@@ -578,6 +545,25 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
             </g>
           </svg>
         </div>
+
+        {/* 10fps Stop-Motion 3D Ink Scribble Halo Orbiting Clearly Outside Disc Rim */}
+        <motion.svg
+          viewBox="0 0 640 640"
+          className="pointer-events-none absolute -inset-[11%] h-[122%] w-[122%] z-30 overflow-visible"
+          style={{ transform: 'translateZ(28px)' }}
+          initial={false}
+          animate={{
+            opacity: isHaloVisible ? 0.96 : 0,
+            scale: isHaloVisible ? 1.015 : 0.97,
+          }}
+          transition={{
+            opacity: { duration: 0.16 },
+            scale: { duration: 0.26, ease: [0.32, 0.72, 0, 1] },
+          }}
+        >
+          <path d={outerLoop} fill="none" stroke="#111111" strokeWidth="2.2" strokeLinecap="round" />
+          <path d={innerLoop} fill="none" stroke="#111111" strokeWidth="1.45" strokeLinecap="round" opacity="0.88" />
+        </motion.svg>
 
         {/* ================= BACK IRIDESCENT OPTICAL DATA SIDE ================= */}
         <div
@@ -635,7 +621,7 @@ export const BluRayDisc: React.FC<BluRayDiscProps> = ({
                 fontFamily="IBM Plex Mono, monospace"
                 letterSpacing="2.4"
               >
-                BD-ROM · FRAMES-27-{event.code} · REC FILM ARCHIVE
+                BD-ROM · FF27-{event.code || 'EV'} · REC FILM ARCHIVE
               </text>
 
               <circle cx="300" cy="300" r="295.5" fill="none" stroke={`url(#rim-grad-${uid})`} strokeWidth="5.2" />

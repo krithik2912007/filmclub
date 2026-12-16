@@ -1,0 +1,387 @@
+import type {
+  AuditLogItem,
+  AuthUser,
+  BookingCreateInput,
+  BookingRecord,
+  CheckInAdmitResponse,
+  CheckInLookupResponse,
+  CheckInStatsResponse,
+  EmailOutboxItem,
+  EventCoordinatorSummary,
+  FestivalEvent,
+  FinanceSummaryResponse,
+  RazorpayOrderPayload,
+  ScheduleResponse,
+} from '../types/api';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+let cachedCsrfToken: string | null = null;
+
+function getCookie(name: string): string | null {
+  const match = document.cookie.match(new RegExp(`(^|;\\s*)${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[2]) : null;
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const method = (init.method || 'GET').toUpperCase();
+
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = getCookie('csrftoken') || cachedCsrfToken;
+    if (csrf) headers.set('X-CSRFToken', csrf);
+    if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { detail: text || 'Unexpected server response.' };
+  }
+
+  if (!res.ok) {
+    const msg =
+      (data as { detail?: string })?.detail ||
+      (typeof data === 'object' && data !== null
+        ? Object.entries(data as Record<string, unknown>)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+            .join(' · ')
+        : `Request failed (${res.status})`);
+    throw new Error(msg);
+  }
+
+  return data as T;
+}
+
+export async function ensureCsrfCookie(): Promise<void> {
+  const res = await apiRequest<{ detail: string; csrfToken?: string }>('/api/auth/csrf/');
+  if (res?.csrfToken) {
+    cachedCsrfToken = res.csrfToken;
+  }
+}
+
+export async function fetchMe(): Promise<{ authenticated: boolean; user: AuthUser | null }> {
+  return apiRequest('/api/auth/me/');
+}
+
+export async function signupUser(payload: {
+  full_name: string;
+  email: string;
+  phone: string;
+  password: string;
+}): Promise<{
+  detail: string;
+  verification_required: boolean;
+  expires_in_seconds?: number;
+  resend_cooldown_seconds?: number;
+}> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/signup/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendOtp(
+  email: string,
+  purpose: 'SIGNUP_VERIFY' | 'LOGIN_OTP' | 'PASSWORD_RESET'
+): Promise<{
+  detail: string;
+  expires_in_seconds?: number;
+  resend_cooldown_seconds?: number;
+}> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/otp/send/', {
+    method: 'POST',
+    body: JSON.stringify({ email, purpose }),
+  });
+}
+
+export async function verifyOtp(
+  email: string,
+  code: string,
+  purpose: 'SIGNUP_VERIFY' | 'LOGIN_OTP' = 'SIGNUP_VERIFY'
+): Promise<{ authenticated: boolean; user: AuthUser }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/otp/verify/', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, purpose }),
+  });
+}
+
+export async function resetPassword(
+  email: string,
+  code: string,
+  new_password: string
+): Promise<{ detail: string }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/password-reset/', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, new_password }),
+  });
+}
+
+export async function requestPasswordResetLink(
+  email: string
+): Promise<{ detail: string; expires_in_seconds?: number }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/password-reset/request/', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function confirmPasswordResetToken(
+  token: string,
+  new_password: string,
+  confirm_password: string
+): Promise<{ detail: string }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/password-reset/confirm/', {
+    method: 'POST',
+    body: JSON.stringify({ token, new_password, confirm_password }),
+  });
+}
+
+export async function loginUser(
+  email: string,
+  password: string
+): Promise<{ authenticated: boolean; user: AuthUser }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/auth/login/', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function logoutUser(): Promise<void> {
+  await ensureCsrfCookie();
+  await apiRequest('/api/auth/logout/', { method: 'POST' });
+}
+
+export async function fetchPublicEvents(): Promise<FestivalEvent[]> {
+  return apiRequest('/api/events/');
+}
+
+export async function fetchPublicSchedule(): Promise<ScheduleResponse> {
+  return apiRequest('/api/schedule/');
+}
+
+export async function fetchAdminEvents(): Promise<FestivalEvent[]> {
+  return apiRequest('/api/admin/events/');
+}
+
+export async function createAdminEvent(formData: FormData): Promise<FestivalEvent> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/admin/events/', {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+export async function updateAdminEvent(id: number, formData: FormData): Promise<FestivalEvent> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/events/${id}/`, {
+    method: 'PATCH',
+    body: formData,
+  });
+}
+
+export async function deleteAdminEvent(id: number): Promise<void> {
+  await ensureCsrfCookie();
+  await apiRequest(`/api/admin/events/${id}/`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createBooking(payload: BookingCreateInput): Promise<BookingRecord> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/bookings/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchMyBookings(): Promise<BookingRecord[]> {
+  return apiRequest('/api/bookings/mine/');
+}
+
+export async function cancelBooking(id: string): Promise<BookingRecord> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/bookings/${id}/cancel/`, { method: 'POST' });
+}
+
+export async function createPaymentOrder(bookingId: string): Promise<RazorpayOrderPayload> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/payments/orders/', {
+    method: 'POST',
+    body: JSON.stringify({ booking_id: bookingId }),
+  });
+}
+
+export async function verifyPayment(payload: {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}): Promise<{ booking: BookingRecord }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/payments/verify/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function confirmFreeBooking(bookingId: string): Promise<{ booking: BookingRecord }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/payments/free-confirm/', {
+    method: 'POST',
+    body: JSON.stringify({ booking_id: bookingId }),
+  });
+}
+
+async function checkInRequest<T>(path: string, payload: {
+  qr_payload?: string;
+  ticket_code?: string;
+  event_slug?: string;
+}): Promise<T> {
+  await ensureCsrfCookie();
+  const headers = new Headers();
+  const csrf = getCookie('csrftoken') || cachedCsrfToken;
+  if (csrf) headers.set('X-CSRFToken', csrf);
+  headers.set('Content-Type', 'application/json');
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as T & { detail?: string };
+  if (res.status === 401 || res.status === 403 || res.status >= 500) {
+    throw new Error(data.detail || `Check-in request failed (${res.status})`);
+  }
+  return data;
+}
+
+export async function lookupTicketCheckIn(payload: {
+  qr_payload?: string;
+  ticket_code?: string;
+  event_slug?: string;
+}): Promise<CheckInLookupResponse> {
+  return checkInRequest<CheckInLookupResponse>('/api/checkin/lookup/', payload);
+}
+
+export async function admitTicketCheckIn(payload: {
+  qr_payload?: string;
+  ticket_code?: string;
+  event_slug?: string;
+}): Promise<CheckInAdmitResponse> {
+  return checkInRequest<CheckInAdmitResponse>('/api/checkin/admit/', payload);
+}
+
+export async function fetchCheckInStats(): Promise<CheckInStatsResponse> {
+  return apiRequest('/api/checkin/stats/');
+}
+
+export async function fetchAdminBookings(params?: {
+  event_slug?: string;
+  status?: string;
+  q?: string;
+}): Promise<BookingRecord[]> {
+  const qs = new URLSearchParams();
+  if (params?.event_slug) qs.set('event_slug', params.event_slug);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.q) qs.set('q', params.q);
+  const query = qs.toString();
+  return apiRequest(`/api/admin/bookings/${query ? `?${query}` : ''}`);
+}
+
+export function getAdminBookingsCsvUrl(params?: {
+  event_slug?: string;
+  status?: string;
+  q?: string;
+}): string {
+  const qs = new URLSearchParams();
+  if (params?.event_slug) qs.set('event_slug', params.event_slug);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.q) qs.set('q', params.q);
+  const query = qs.toString();
+  return `${API_BASE}/api/admin/bookings/export.csv${query ? `?${query}` : ''}`;
+}
+
+export async function refundAdminBooking(
+  bookingId: string,
+  reason: string
+): Promise<{ booking: BookingRecord }> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/bookings/${bookingId}/refund/`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function fetchFinanceSummary(): Promise<FinanceSummaryResponse> {
+  return apiRequest('/api/admin/finance/summary/');
+}
+
+export async function reconcileAdminPayments(olderThanMinutes = 0): Promise<{
+  checked: number;
+  confirmed: number;
+  refund_pending: number;
+  expired: number;
+  errors: number;
+}> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/admin/payments/reconcile/', {
+    method: 'POST',
+    body: JSON.stringify({ older_than_minutes: olderThanMinutes }),
+  });
+}
+
+export async function fetchAdminUsers(q = ''): Promise<AuthUser[]> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+  return apiRequest(`/api/admin/users/${qs}`);
+}
+
+export async function fetchAdminCoordinators(q = ''): Promise<EventCoordinatorSummary[]> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+  return apiRequest(`/api/admin/coordinators/${qs}`);
+}
+
+export async function updateUserRole(
+  userId: number,
+  role: string,
+  reason = ''
+): Promise<AuthUser> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/users/${userId}/role/`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role, reason }),
+  });
+}
+
+export async function fetchOutboxItems(): Promise<EmailOutboxItem[]> {
+  return apiRequest('/api/admin/outbox/');
+}
+
+export async function flushOutboxItems(): Promise<{ checked: number; sent: number; failed: number }> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/admin/outbox/flush/', { method: 'POST' });
+}
+
+export async function fetchAuditLogs(): Promise<AuditLogItem[]> {
+  return apiRequest('/api/admin/audit-logs/');
+}

@@ -1,18 +1,21 @@
 import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
-import type { EventItem } from '../data/events';
+import type { AuthUser, FestivalEvent } from '../types/api';
 
 interface NavbarProps {
-  events: EventItem[];
+  events: FestivalEvent[];
   activeIndex: number;
-  activeView: 'events' | 'schedule' | 'dossier';
+  activeView: 'events' | 'schedule' | 'dossier' | 'admin' | 'bookings' | 'checkin';
+  currentUser: AuthUser | null;
   statusLabel: string | null;
   isIndexOpen: boolean;
   onToggleIndex: () => void;
   onCloseIndex: () => void;
-  onSelectView: (view: 'events' | 'schedule') => void;
+  onSelectView: (view: 'events' | 'schedule' | 'admin' | 'bookings' | 'checkin') => void;
+  onOpenAuth: () => void;
   onSelectEvent: (index: number) => void;
+  onReplayPrologue?: () => void;
 }
 
 const HoverLabel: React.FC<{ text: string }> = ({ text }) => (
@@ -28,12 +31,15 @@ export const Navbar: React.FC<NavbarProps> = ({
   events,
   activeIndex,
   activeView,
+  currentUser,
   statusLabel,
   isIndexOpen,
   onToggleIndex,
   onCloseIndex,
   onSelectView,
+  onOpenAuth,
   onSelectEvent,
+  onReplayPrologue,
 }) => {
   const navRef = useRef<HTMLDivElement>(null);
 
@@ -55,6 +61,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, [isIndexOpen, onCloseIndex]);
 
+  const isScrollView =
+    activeView === 'dossier' ||
+    activeView === 'admin' ||
+    activeView === 'bookings' ||
+    activeView === 'checkin';
+
   return (
     <>
       <AnimatePresence>
@@ -70,25 +82,23 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Fixed Centered Nav: top bar on desktop (>=768px), crisp white floating pill at bottom on mobile */}
       <header
         ref={navRef}
         className="fixed bottom-4 left-1/2 -translate-x-1/2 md:bottom-auto md:top-0 md:left-0 md:right-0 md:translate-x-0 z-50 flex flex-col items-center pointer-events-none"
       >
         <div
-          className={`pointer-events-auto relative flex flex-col items-center transition-colors duration-300 ${
+          className={`pointer-events-auto relative flex flex-col items-center max-w-[94vw] md:max-w-none transition-colors duration-300 ${
             isIndexOpen
               ? 'bg-white shadow-[0_18px_50px_rgba(0,0,0,0.16)]'
-              : activeView === 'dossier'
-                ? 'bg-white md:w-full md:bg-[#F3F2EE]/92 md:backdrop-blur-md md:border-b md:border-[#111111]/10 shadow-[0_6px_24px_rgba(0,0,0,0.08)] md:shadow-none'
-                : 'bg-white md:bg-transparent shadow-[0_6px_24px_rgba(0,0,0,0.08)] md:shadow-none'
+              : isScrollView
+                ? 'bg-white md:w-full md:bg-[#F3F2EE]/92 md:backdrop-blur-md md:border-b md:border-[#111111]/10 shadow-[0_10px_28px_rgba(0,0,0,0.12)] md:shadow-none'
+                : 'bg-white md:bg-transparent shadow-[0_10px_28px_rgba(0,0,0,0.12)] md:shadow-none'
           }`}
         >
           <nav
             aria-label="Primary Navigation"
-            className="flex items-center justify-center px-5 py-2.5 md:px-4 md:pt-2.5 md:pb-1.5 gap-5 sm:gap-7 whitespace-nowrap"
+            className="flex items-center justify-center px-3 py-2 sm:px-4 md:pt-2.5 md:pb-1.5 gap-2 sm:gap-5 whitespace-nowrap overflow-x-auto max-w-full"
           >
-            {/* Brand Wordmark */}
             <button
               type="button"
               onClick={() => {
@@ -96,9 +106,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onSelectEvent(0);
                 onCloseIndex();
               }}
-              className="font-serif-display text-[17px] sm:text-[18px] tracking-[-0.02em] font-semibold text-[#111111] px-1 py-0.5 cursor-pointer hover:opacity-75 transition-opacity whitespace-nowrap"
+              className="font-serif-display text-[14px] sm:text-[18px] tracking-[-0.02em] font-semibold text-[#111111] px-0.5 sm:px-1 py-0.5 cursor-pointer hover:opacity-75 transition-opacity whitespace-nowrap shrink-0"
             >
-              FRAMES ’27
+              FILM FEST ’27
             </button>
 
             {statusLabel ? (
@@ -107,20 +117,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 0.72, y: 0 }}
                 transition={{ duration: 0.16 }}
-                className="font-sans text-[13px] font-medium tracking-[-0.02em] text-[#111111] px-1 py-0.5"
+                className="font-sans text-[12px] sm:text-[13px] font-medium tracking-[-0.02em] text-[#111111] px-1 py-0.5"
               >
                 {statusLabel}
               </motion.span>
             ) : (
-              <div className="flex items-center gap-5 sm:gap-7">
-                {/* Events Link */}
+              <div className="flex items-center gap-2 sm:gap-5 text-[11.5px] sm:text-[13px]">
                 <button
                   type="button"
                   onClick={() => {
                     onSelectView('events');
                     onCloseIndex();
                   }}
-                  className={`relative text-[13px] font-medium tracking-[-0.02em] px-1 py-0.5 transition-opacity cursor-pointer ${
+                  className={`relative font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
                     activeView === 'events'
                       ? 'text-[#111111] opacity-100'
                       : 'text-[#111111] opacity-55 hover:opacity-95'
@@ -135,14 +144,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                 </button>
 
-                {/* Schedule Link */}
                 <button
                   type="button"
                   onClick={() => {
                     onSelectView(activeView === 'schedule' ? 'events' : 'schedule');
                     onCloseIndex();
                   }}
-                  className={`relative text-[13px] font-medium tracking-[-0.02em] px-1 py-0.5 transition-opacity cursor-pointer ${
+                  className={`relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
                     activeView === 'schedule'
                       ? 'text-[#111111] opacity-100'
                       : 'text-[#111111] opacity-55 hover:opacity-95'
@@ -157,16 +165,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                 </button>
 
-                {/* Index Quick-Jump Dropdown Trigger (hidden on mobile Dossier view just like A24!) */}
                 <button
                   type="button"
                   onClick={onToggleIndex}
                   aria-expanded={isIndexOpen}
-                  className={`items-center gap-1 text-[13px] font-medium tracking-[-0.02em] text-[#111111] px-1.5 py-0.5 cursor-pointer hover:opacity-75 transition-opacity ${
-                    activeView === 'dossier' ? 'hidden md:inline-flex' : 'inline-flex'
+                  disabled={events.length === 0}
+                  className={`items-center gap-0.5 sm:gap-1 text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] text-[#111111] px-0.5 sm:px-1.5 py-0.5 cursor-pointer hover:opacity-75 transition-opacity disabled:opacity-35 ${
+                    isScrollView ? 'hidden md:inline-flex' : 'inline-flex'
                   }`}
                 >
-                  <span className="relative inline-flex h-[18px] w-[38px] overflow-hidden justify-end">
+                  <span className="relative inline-flex h-[18px] w-[32px] sm:w-[38px] overflow-hidden justify-end">
                     <motion.span
                       initial={false}
                       animate={{ y: isIndexOpen ? -20 : 0 }}
@@ -181,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       transition={{ duration: 0.42, ease: [0.32, 0.72, 0, 1] }}
                       className="absolute right-0 inline-block font-mono text-[12px]"
                     >
-                      0{events.length}
+                      {String(events.length).padStart(2, '0')}
                     </motion.span>
                   </span>
                   <ChevronDown
@@ -190,11 +198,92 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }`}
                   />
                 </button>
+
+                {!currentUser ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseIndex();
+                      onOpenAuth();
+                    }}
+                    className="relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 text-[#111111] opacity-75 hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <HoverLabel text="Sign In" />
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectView(activeView === 'bookings' ? 'events' : 'bookings');
+                        onCloseIndex();
+                      }}
+                      className={`relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
+                        activeView === 'bookings'
+                          ? 'text-[#111111] opacity-100'
+                          : 'text-[#111111] opacity-55 hover:opacity-95'
+                      }`}
+                    >
+                      <HoverLabel text="Bookings" />
+                      {activeView === 'bookings' && (
+                        <motion.span
+                          layoutId="nav-active-dot"
+                          className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#111111]"
+                        />
+                      )}
+                    </button>
+
+                    {currentUser.is_checkin_staff && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectView(activeView === 'checkin' ? 'events' : 'checkin');
+                          onCloseIndex();
+                        }}
+                        className={`relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
+                          activeView === 'checkin'
+                            ? 'text-[#891A20] opacity-100'
+                            : 'text-[#111111] opacity-55 hover:opacity-95'
+                        }`}
+                      >
+                        <HoverLabel text="Check-In" />
+                        {activeView === 'checkin' && (
+                          <motion.span
+                            layoutId="nav-active-dot"
+                            className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#891A20]"
+                          />
+                        )}
+                      </button>
+                    )}
+
+                    {currentUser.is_operations_staff && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectView(activeView === 'admin' ? 'events' : 'admin');
+                          onCloseIndex();
+                        }}
+                        className={`relative text-[13px] font-medium tracking-[-0.02em] px-1 py-0.5 transition-opacity cursor-pointer ${
+                          activeView === 'admin'
+                            ? 'text-[#891A20] opacity-100'
+                            : 'text-[#111111] opacity-55 hover:opacity-95'
+                        }`}
+                      >
+                        <HoverLabel text={currentUser.role === 'FINANCE_ADMIN' ? 'Finance' : 'Admin'} />
+                        {activeView === 'admin' && (
+                          <motion.span
+                            layoutId="nav-active-dot"
+                            className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#891A20]"
+                          />
+                        )}
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </nav>
 
-          {/* Expanding Hairline Index Dropdown (0.62s open / 0.46s close matching A24) */}
           <AnimatePresence>
             {isIndexOpen && (
               <motion.div
@@ -202,15 +291,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.56, ease: [0.32, 0.72, 0, 1] }}
-                className="w-[310px] sm:w-[390px] overflow-hidden bg-white border-t border-[#111111]/15 order-first md:order-last"
+                className="w-[310px] sm:w-[410px] overflow-hidden bg-white border-t border-[#111111]/15 order-first md:order-last"
               >
                 <div className="px-3 py-2.5 flex items-center justify-between border-b border-[#111111]/15">
                   <span className="font-eyebrow text-[#111111]/60">
-                    FRAMES ’27 · DISC INDEX
+                    FILM FEST 2027 · DISC INDEX
                   </span>
-                  <span className="font-eyebrow text-[#111111]/60">
-                    FORMAT / DAY
-                  </span>
+                  <span className="font-eyebrow text-[#111111]/60">MODE · FEE</span>
                 </div>
 
                 <ul className="divide-y divide-[#111111]/12 py-1 max-h-[300px] overflow-y-auto swiss-scroll">
@@ -239,10 +326,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   : 'text-[#111111]/45 group-hover:text-[#F3F2EE]/70'
                               }`}
                             >
-                              {item.indexNumber}
+                              {String(idx + 1).padStart(2, '0')}
                             </span>
                             <span className="text-[13px] font-medium tracking-[-0.02em] truncate">
-                              {item.title}
+                              {item.official_name}
                             </span>
                           </div>
                           <span
@@ -252,13 +339,30 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 : 'text-[#111111]/55 group-hover:text-[#F3F2EE]/80'
                             }`}
                           >
-                            {item.day.split('·')[0].trim()} · {item.code}
+                            {item.registration_mode === 'INDIVIDUAL' ? 'SOLO' : 'TEAM'} · ₹{item.fee_rupees}
                           </span>
                         </button>
                       </li>
                     );
                   })}
                 </ul>
+                {onReplayPrologue && (
+                  <div className="border-t border-[#111111]/12 px-4 py-2 flex items-center justify-between bg-[#ECEAE4]/60">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#6E6D68]">
+                      OPENING ARCHIVE
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCloseIndex();
+                        onReplayPrologue();
+                      }}
+                      className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#111111] hover:underline cursor-pointer"
+                    >
+                      Replay Prologue ↻
+                    </button>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

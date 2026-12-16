@@ -1,25 +1,60 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Film, Plus, Trash2, User, Users } from 'lucide-react';
-import type { EventItem } from '../data/events';
+import { ArrowLeft, CheckCircle2, CreditCard, Film, Lock, Plus, Trash2 } from 'lucide-react';
+import type { AuthUser, BookingMemberInput, BookingRecord, FestivalEvent } from '../types/api';
+import { createBooking, fetchMyBookings } from '../lib/api-client';
+import { payForBooking } from '../lib/razorpay';
 import { BluRayDisc } from './BluRayDisc';
-import { TicketStub, type RegistrationPayload } from './TicketStub';
+import { ConfirmDialog } from './ConfirmDialog';
+import { bookingToTicketPayload, TicketStub } from './TicketStub';
+
+const YEAR_OPTIONS = ['I Year', 'II Year', 'III Year', 'IV Year'] as const;
+
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+  return digits;
+}
+
+function isValidSubmissionUrl(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return [
+      'youtube.com',
+      'www.youtube.com',
+      'm.youtube.com',
+      'youtu.be',
+      'drive.google.com',
+      'docs.google.com',
+    ].includes(host);
+  } catch {
+    return false;
+  }
+}
 
 interface EventDossierViewProps {
-  event: EventItem;
-  nextEvent: EventItem;
-  initialFocusRegister?: boolean;
+  event: FestivalEvent;
+  nextEvent: FestivalEvent | null;
+  currentUser: AuthUser | null;
+  onOpenAuth: () => void;
+  onOpenMyBookings: () => void;
   onBackToStage: () => void;
   onJumpNextEvent: () => void;
+  onOpenAdmin?: () => void;
 }
 
 interface CursorDrop {
-  x: number; // 0..1 normalized
+  x: number;
   strength: number;
   bornAt: number;
 }
 
-// Exact A24 bottom next-film overscroll constants (main.qdXy8l6N.js)
 const PUSH_WHEEL = 620;
 const PUSH_TOUCH = 380;
 const PUSH_SETTLE_MS = 350;
@@ -30,34 +65,47 @@ const PUSH_GROW = 1.04;
 export const EventDossierView: React.FC<EventDossierViewProps> = ({
   event,
   nextEvent,
-  initialFocusRegister = false,
+  currentUser,
+  onOpenAuth,
+  onOpenMyBookings,
   onBackToStage,
   onJumpNextEvent,
+  onOpenAdmin,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const tornSectionRef = useRef<HTMLElement>(null);
   const rulesSectionRef = useRef<HTMLElement>(null);
   const registerSectionRef = useRef<HTMLElement>(null);
 
-  // Live organic torn-paper wave path + pointer spotlight
-  const [tornPathD, setTornPathD] = useState<string>(
-    'M 0,46 L 1440,46 L 1440,0 L 0,0 Z'
-  );
+  const [tornPathD, setTornPathD] = useState<string>('M 0,46 L 1440,46 L 1440,0 L 0,0 Z');
   const [spotX, setSpotX] = useState(0.5);
   const [nextHovered, setNextHovered] = useState(false);
 
-  // Bottom overscroll spooling & scroll arrival state
   const [spoolRender, setSpoolRender] = useState<{
     charge: number;
     spinDeg: number;
     liftPx: number;
     scale: number;
     leanDeg: number;
-    arrivalSpin: number;
-  }>({ charge: 0, spinDeg: -14, liftPx: 0, scale: 1, leanDeg: 0, arrivalSpin: 0 });
+  }>({ charge: 0, spinDeg: -14, liftPx: 0, scale: 1, leanDeg: 0 });
   const [isCollapsingNext, setIsCollapsingNext] = useState(false);
 
-  // Refs for 60fps Lenis-like smooth scroll + organic tear + bottom push physics
+  // Booking form state
+  const [teamName, setTeamName] = useState('');
+  const [submissionLink, setSubmissionLink] = useState('');
+  const [leaderCollege, setLeaderCollege] = useState('');
+  const [leaderDept, setLeaderDept] = useState('');
+  const [leaderYear, setLeaderYear] = useState('');
+  const [leaderPhone, setLeaderPhone] = useState(currentUser?.phone || '');
+  const [coMembers, setCoMembers] = useState<BookingMemberInput[]>([]);
+  const [submittingBooking, setSubmittingBooking] = useState(false);
+  const [payingBooking, setPayingBooking] = useState(false);
+  const [bookingError, setBookingError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [showBookingSummary, setShowBookingSummary] = useState(false);
+  const [memberToRemoveIdx, setMemberToRemoveIdx] = useState<number | null>(null);
+  const [paymentError, setPaymentError] = useState('');
+  const [createdBooking, setCreatedBooking] = useState<BookingRecord | null>(null);
+
   const targetScrollRef = useRef(0);
   const smoothScrollActiveRef = useRef(false);
   const scrollVelRef = useRef(0);
@@ -74,22 +122,11 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
   const triggeredRef = useRef(false);
   const touchStartYRef = useRef<number | null>(null);
 
-  // Registration state
-  const [entryMode, setEntryMode] = useState<'solo' | 'team'>('team');
-  const [teamName, setTeamName] = useState('');
-  const [leadName, setLeadName] = useState('');
-  const [college, setCollege] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [members, setMembers] = useState<string[]>(['']);
-  const [submissionLink, setSubmissionLink] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [generatedStub, setGeneratedStub] = useState<RegistrationPayload | null>(null);
+  useEffect(() => {
+    setLeaderPhone(currentUser?.phone || '');
+  }, [currentUser?.phone]);
 
   useEffect(() => {
-    setGeneratedStub(null);
-    setErrorMsg('');
-    setSubmissionLink('');
     targetChargeRef.current = 0;
     smoothChargeRef.current = 0;
     spinDegRef.current = -14;
@@ -98,30 +135,52 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
     triggeredRef.current = false;
     targetScrollRef.current = 0;
     smoothScrollActiveRef.current = false;
-    setSpoolRender({ charge: 0, spinDeg: -14, liftPx: 0, scale: 1, leanDeg: 0, arrivalSpin: 0 });
+    setSpoolRender({ charge: 0, spinDeg: -14, liftPx: 0, scale: 1, leanDeg: 0 });
     setIsCollapsingNext(false);
-
-    if (event.teamMax === 1) {
-      setEntryMode('solo');
-      setMembers([]);
-    } else if (event.teamMin >= 2) {
-      setEntryMode('team');
-      setMembers(Array.from({ length: Math.max(1, event.teamMin - 1) }, () => ''));
+    setCreatedBooking(null);
+    setBookingError('');
+    setFieldErrors({});
+    setShowBookingSummary(false);
+    setMemberToRemoveIdx(null);
+    setPaymentError('');
+    setSubmissionLink('');
+    setTeamName('');
+    setLeaderYear('');
+    if (currentUser) {
+      fetchMyBookings()
+        .then((list) => {
+          const existing = list.find(
+            (b) =>
+              b.event.slug === event.slug &&
+              (b.status === 'CONFIRMED' ||
+                b.status === 'PENDING_PAYMENT' ||
+                b.status === 'PAYMENT_FAILED' ||
+                b.status === 'REFUND_PENDING')
+          );
+          if (existing) setCreatedBooking(existing);
+        })
+        .catch(() => {
+          // Non-fatal pre-check fallback
+        });
+    }
+    if (event.registration_mode === 'INDIVIDUAL') {
+      setCoMembers([]);
     } else {
-      setEntryMode('team');
-      setMembers(['']);
+      const initialExtra = Math.max(0, (event.min_team_size ?? 1) - 1);
+      setCoMembers(
+        Array.from({ length: initialExtra }, () => ({
+          full_name: '',
+          email: '',
+          phone: '',
+          college: '',
+          department: '',
+          year_of_study: '',
+          role_in_team: '',
+        }))
+      );
     }
     scrollContainerRef.current?.scrollTo({ top: 0 });
-  }, [event]);
-
-  useEffect(() => {
-    if (initialFocusRegister) {
-      const t = window.setTimeout(() => {
-        registerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 280);
-      return () => window.clearTimeout(t);
-    }
-  }, [initialFocusRegister, event.id]);
+  }, [event.slug, event.registration_mode, event.min_team_size, currentUser?.id]);
 
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
@@ -131,13 +190,12 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
     return () => window.removeEventListener('keydown', onEsc);
   }, [onBackToStage]);
 
-  // Unified 60fps loop: Lenis-style smooth scroll + organic torn-paper wave + bottom overscroll spooling
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
 
     const triggerAdvance = () => {
-      if (triggeredRef.current) return;
+      if (!nextEvent || triggeredRef.current) return;
       triggeredRef.current = true;
       setIsCollapsingNext(true);
       window.setTimeout(() => {
@@ -153,14 +211,13 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      // 1. Smooth Lenis-like scroll interpolation (`lerp: 0.165`)
       if (smoothScrollActiveRef.current) {
         const diff = targetScrollRef.current - el.scrollTop;
         if (Math.abs(diff) < 0.6) {
           el.scrollTop = targetScrollRef.current;
           smoothScrollActiveRef.current = false;
         } else {
-          el.scrollTop += diff * Math.min(1, dt * 10); // ~0.165 per 16ms frame
+          el.scrollTop += diff * Math.min(1, dt * 10);
         }
       }
 
@@ -168,10 +225,8 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       prevScrollTop = el.scrollTop;
       scrollVelRef.current += (instScrollVel - scrollVelRef.current) * Math.min(1, dt * 8);
 
-      // 2. Live Organic Domain-Warped Torn-Paper Edge + Cursor Wake Drops
       const tSec = now * 0.001;
       const surge = Math.min(18, Math.abs(scrollVelRef.current) * 0.008);
-      // Prune decayed cursor drops
       dropsRef.current = dropsRef.current.filter((d) => now - d.bornAt < 850);
 
       const pts: string[] = [];
@@ -199,63 +254,62 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       }
       setTornPathD(`M 0,0 L 1440,0 L ${pts.reverse().join(' L ')} Z`);
 
-      // 3. Bottom Next-Disc Arrival & Overscroll Spooling (A24 constants)
-      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-      const atBottom = maxScroll > 0 && el.scrollTop >= maxScroll - 4;
-      const distFromBottom = Math.max(0, maxScroll - el.scrollTop);
-      const arrivalProgress = Math.max(0, Math.min(1, 1 - distFromBottom / 420));
-      const arrivalSpin = -18 + arrivalProgress * 18;
+      if (nextEvent) {
+        const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+        const atBottom = maxScroll > 0 && el.scrollTop >= maxScroll - 4;
+        const distFromBottom = Math.max(0, maxScroll - el.scrollTop);
+        const arrivalProgress = Math.max(0, Math.min(1, 1 - distFromBottom / 420));
+        const arrivalSpin = -18 + arrivalProgress * 18;
 
-      if (!atBottom) {
-        settledAtBottomRef.current = false;
-        arrivedBottomAtRef.current = 0;
-        targetChargeRef.current = 0;
-      } else {
-        if (arrivedBottomAtRef.current === 0) arrivedBottomAtRef.current = now;
-        const wheelIdleMs = now - lastWheelAtRef.current;
-        if (
-          !settledAtBottomRef.current &&
-          (wheelIdleMs > 140 || now - arrivedBottomAtRef.current > PUSH_SETTLE_MS)
-        ) {
-          settledAtBottomRef.current = true;
+        if (!atBottom) {
+          settledAtBottomRef.current = false;
+          arrivedBottomAtRef.current = 0;
+          targetChargeRef.current = 0;
+        } else {
+          if (arrivedBottomAtRef.current === 0) arrivedBottomAtRef.current = now;
+          const wheelIdleMs = now - lastWheelAtRef.current;
+          if (
+            !settledAtBottomRef.current &&
+            (wheelIdleMs > 140 || now - arrivedBottomAtRef.current > PUSH_SETTLE_MS)
+          ) {
+            settledAtBottomRef.current = true;
+          }
         }
-      }
 
-      // Hold grace (`180ms`) before draining smoothly (`0.9 / s`)
-      if (
-        !triggeredRef.current &&
-        now - lastPushAtRef.current > PUSH_HOLD_MS &&
-        targetChargeRef.current > 0
-      ) {
-        targetChargeRef.current = Math.max(0, targetChargeRef.current - dt * PUSH_DRAIN_PER_SEC);
-      }
+        if (
+          !triggeredRef.current &&
+          now - lastPushAtRef.current > PUSH_HOLD_MS &&
+          targetChargeRef.current > 0
+        ) {
+          targetChargeRef.current = Math.max(0, targetChargeRef.current - dt * PUSH_DRAIN_PER_SEC);
+        }
 
-      const prevCharge = smoothChargeRef.current;
-      const nextCharge =
-        prevCharge + (targetChargeRef.current - prevCharge) * Math.min(1, dt * 11);
-      smoothChargeRef.current =
-        Math.abs(nextCharge) < 0.002 && targetChargeRef.current === 0 ? 0 : nextCharge;
+        const prevCharge = smoothChargeRef.current;
+        const nextCharge =
+          prevCharge + (targetChargeRef.current - prevCharge) * Math.min(1, dt * 11);
+        smoothChargeRef.current =
+          Math.abs(nextCharge) < 0.002 && targetChargeRef.current === 0 ? 0 : nextCharge;
 
-      const targetSpin = -14 + arrivalSpin + smoothChargeRef.current * 185;
-      const prevSpin = spinDegRef.current;
-      spinDegRef.current = prevSpin + (targetSpin - prevSpin) * Math.min(1, dt * 12);
+        const targetSpin = -14 + arrivalSpin + smoothChargeRef.current * 185;
+        const prevSpin = spinDegRef.current;
+        spinDegRef.current = prevSpin + (targetSpin - prevSpin) * Math.min(1, dt * 12);
 
-      const spinVel = (spinDegRef.current - prevSpin) / Math.max(dt, 0.008);
-      const leanDeg = Math.max(-8, Math.min(8, spinVel * 0.036));
-      const liftPx = smoothChargeRef.current * 28;
-      const scale = 1 + smoothChargeRef.current * (PUSH_GROW - 1);
+        const spinVel = (spinDegRef.current - prevSpin) / Math.max(dt, 0.008);
+        const leanDeg = Math.max(-8, Math.min(8, spinVel * 0.036));
+        const liftPx = smoothChargeRef.current * 28;
+        const scale = 1 + smoothChargeRef.current * (PUSH_GROW - 1);
 
-      setSpoolRender({
-        charge: smoothChargeRef.current,
-        spinDeg: spinDegRef.current,
-        liftPx,
-        scale,
-        leanDeg,
-        arrivalSpin,
-      });
+        setSpoolRender({
+          charge: smoothChargeRef.current,
+          spinDeg: spinDegRef.current,
+          liftPx,
+          scale,
+          leanDeg,
+        });
 
-      if (!triggeredRef.current && smoothChargeRef.current >= 0.96 && targetChargeRef.current >= 0.99) {
-        triggerAdvance();
+        if (!triggeredRef.current && smoothChargeRef.current >= 0.96 && targetChargeRef.current >= 0.99) {
+          triggerAdvance();
+        }
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -269,9 +323,8 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
       const atBottom = maxScroll > 0 && el.scrollTop >= maxScroll - 4;
 
-      if (!atBottom) {
+      if (!atBottom || !nextEvent) {
         lastWheelAtRef.current = now;
-        // Lenis-style smooth wheel scroll while browsing page
         e.preventDefault();
         if (!smoothScrollActiveRef.current) {
           targetScrollRef.current = el.scrollTop;
@@ -284,7 +337,6 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
         return;
       }
 
-      // Absorb leftover flick momentum right after hitting bottom (`pushSettle: 350ms`)
       if (!settledAtBottomRef.current) {
         lastWheelAtRef.current = now;
         if (e.deltaY > 0) e.preventDefault();
@@ -304,7 +356,6 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
           const clampedUp = Math.min(Math.abs(e.deltaY), 55);
           targetChargeRef.current = Math.max(0, targetChargeRef.current - clampedUp / 380);
         } else {
-          // Scroll back up smoothly from bottom
           e.preventDefault();
           targetScrollRef.current = Math.max(0, el.scrollTop + e.deltaY * 1.15);
           smoothScrollActiveRef.current = true;
@@ -318,7 +369,7 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (triggeredRef.current || touchStartYRef.current === null) return;
+      if (!nextEvent || triggeredRef.current || touchStartYRef.current === null) return;
       const now = performance.now();
       const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
       const atBottom = maxScroll > 0 && el.scrollTop >= maxScroll - 4;
@@ -344,7 +395,7 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
     };
-  }, [onJumpNextEvent]);
+  }, [nextEvent, onJumpNextEvent]);
 
   const smoothScrollToSection = (target: HTMLElement | null) => {
     const el = scrollContainerRef.current;
@@ -354,67 +405,166 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
     smoothScrollActiveRef.current = true;
   };
 
-  const canSolo = event.teamMin === 1;
-  const canTeam = event.teamMax > 1;
-  const maxAdditionalMembers = Math.max(0, event.teamMax - 1);
+  const totalParticipants =
+    event.registration_mode === 'INDIVIDUAL' ? 1 : 1 + coMembers.length;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const validateBookingForm = (): boolean => {
+    const errs: Record<string, string> = {};
+    if (event.registration_mode === 'TEAM' && teamName.trim().length < 2) {
+      errs.team_name = 'Enter a team name (at least 2 characters).';
+    }
+    const leaderPhoneDigits = normalizePhoneDigits(leaderPhone);
+    if (leaderPhoneDigits.length < 10 || leaderPhoneDigits.length > 15) {
+      errs.leader_phone = 'Enter a valid 10–15 digit phone number.';
+    }
+    if (leaderCollege.trim().length < 2) {
+      errs.leader_college = 'Enter your college or institution name.';
+    }
+    if (!YEAR_OPTIONS.includes(leaderYear as (typeof YEAR_OPTIONS)[number])) {
+      errs.leader_year = 'Select Year of Study (I Year – IV Year).';
+    }
+
+    if (event.requires_submission_link) {
+      if (!submissionLink.trim()) {
+        errs.submission_link = 'Submission URL is required for this event.';
+      } else if (!isValidSubmissionUrl(submissionLink)) {
+        errs.submission_link =
+          'Enter a valid YouTube (youtube.com / youtu.be) or Google Drive (drive.google.com) link.';
+      }
+    }
+
+    const seenEmails = new Set<string>(currentUser ? [currentUser.email.trim().toLowerCase()] : []);
+    const seenPhones = new Set<string>(leaderPhoneDigits ? [leaderPhoneDigits] : []);
+
+    if (event.registration_mode === 'TEAM') {
+      if (event.min_team_size !== null && totalParticipants < event.min_team_size) {
+        errs.members = `At least ${event.min_team_size} team members are required.`;
+      }
+      if (event.max_team_size !== null && totalParticipants > event.max_team_size) {
+        errs.members = `Maximum ${event.max_team_size} team members are allowed.`;
+      }
+
+      coMembers.forEach((m, idx) => {
+        const prefix = `m_${idx}`;
+        if (m.full_name.trim().length < 2) {
+          errs[`${prefix}_name`] = 'Full name is required.';
+        }
+        const mEmail = m.email.trim().toLowerCase();
+        if (!isValidEmail(mEmail)) {
+          errs[`${prefix}_email`] = 'Valid email address is required.';
+        } else if (seenEmails.has(mEmail)) {
+          errs[`${prefix}_email`] = 'Duplicate email within team.';
+        } else {
+          seenEmails.add(mEmail);
+        }
+        const mPhone = normalizePhoneDigits(m.phone);
+        if (mPhone.length < 10 || mPhone.length > 15) {
+          errs[`${prefix}_phone`] = 'Valid 10–15 digit phone is required.';
+        } else if (seenPhones.has(mPhone)) {
+          errs[`${prefix}_phone`] = 'Duplicate phone number within team.';
+        } else {
+          seenPhones.add(mPhone);
+        }
+        if (m.college.trim().length < 2) {
+          errs[`${prefix}_college`] = 'College name is required.';
+        }
+        if (!YEAR_OPTIONS.includes((m.year_of_study || '') as (typeof YEAR_OPTIONS)[number])) {
+          errs[`${prefix}_year`] = 'Select Year of Study.';
+        }
+      });
+    }
+
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      setBookingError(errs.members || 'Please fix the highlighted fields before continuing.');
+      return false;
+    }
+    setBookingError('');
+    return true;
+  };
+
+  const handleReviewSummary = (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg('');
+    if (!currentUser) {
+      onOpenAuth();
+      return;
+    }
+    if (validateBookingForm()) {
+      setShowBookingSummary(true);
+    }
+  };
 
-    if (!leadName.trim() || !college.trim() || !email.trim() || !phone.trim()) {
-      setErrorMsg('Please complete all required delegate contact fields.');
+  const handleBookingSubmit = async () => {
+    if (!currentUser) {
+      onOpenAuth();
+      return;
+    }
+    if (!validateBookingForm()) {
+      setShowBookingSummary(false);
       return;
     }
 
-    if (entryMode === 'team') {
-      const filledMembers = members.filter((m) => m.trim().length > 0);
-      if (1 + filledMembers.length < event.teamMin) {
-        setErrorMsg(
-          `${event.title} requires at least ${event.teamMin} crew members. Please add ${
-            event.teamMin - (1 + filledMembers.length)
-          } more name(s).`
-        );
-        return;
-      }
+    setBookingError('');
+    setSubmittingBooking(true);
+
+    const leaderMember: BookingMemberInput = {
+      full_name: currentUser.full_name || currentUser.email.split('@')[0],
+      email: currentUser.email,
+      phone: leaderPhone.trim(),
+      college: leaderCollege.trim(),
+      department: leaderDept.trim(),
+      year_of_study: leaderYear.trim(),
+      role_in_team: event.registration_mode === 'TEAM' ? 'Team Leader' : 'Participant',
+      is_leader: true,
+    };
+
+    const allMembers =
+      event.registration_mode === 'INDIVIDUAL' ? [leaderMember] : [leaderMember, ...coMembers];
+
+    try {
+      const booking = await createBooking({
+        event_slug: event.slug,
+        team_name: event.registration_mode === 'TEAM' ? teamName.trim() : '',
+        submission_link: submissionLink.trim(),
+        members: allMembers,
+      });
+      setPaymentError('');
+      setShowBookingSummary(false);
+      setCreatedBooking(booking);
+    } catch (err) {
+      setBookingError(err instanceof Error ? err.message : 'Booking creation failed.');
+      setShowBookingSummary(false);
+    } finally {
+      setSubmittingBooking(false);
     }
-
-    if (event.requiresLink) {
-      const trimmed = submissionLink.trim();
-      if (!trimmed) {
-        setErrorMsg('Please provide your unlisted YouTube or Google Drive submission link.');
-        return;
-      }
-      if (!/^https?:\/\/.+/i.test(trimmed)) {
-        setErrorMsg('Submission link must be a valid https:// YouTube or Google Drive URL.');
-        return;
-      }
-    }
-
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
-    const passId = `FRM27-${event.code}-${randomCode}`;
-    const issuedAt = new Date().toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-
-    setGeneratedStub({
-      passId,
-      event,
-      entryMode,
-      teamName: teamName.trim() || undefined,
-      leadName: leadName.trim(),
-      college: college.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      members: entryMode === 'team' ? members.filter((m) => m.trim()) : [],
-      submissionLink: submissionLink.trim() || undefined,
-      issuedAt,
-    });
   };
 
-  const taglineWords = event.tagline.replace(/[.“”"]/g, '').split(' ');
+  const handlePayNow = async () => {
+    if (!createdBooking) return;
+    setPaymentError('');
+    setPayingBooking(true);
+    try {
+      const updated = await payForBooking(createdBooking);
+      setCreatedBooking(updated);
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Payment verification failed.');
+    } finally {
+      setPayingBooking(false);
+    }
+  };
+
+  const feeUnit = event.registration_mode === 'INDIVIDUAL' ? 'per participant' : 'per team';
+  const feeDisplay = event.fee_paise > 0 ? `₹${event.fee_rupees} ${feeUnit}` : 'Free';
+  const seatsDisplay =
+    event.capacity !== null ? `${event.capacity} Seats Configured` : 'No Hard Cap Set (Pending Confirmation)';
+  const maxExtraMembers =
+    event.registration_mode === 'INDIVIDUAL'
+      ? 0
+      : event.max_team_size !== null
+        ? Math.max(0, event.max_team_size - 1)
+        : 12;
+
+  const taglineWords = (event.tagline || event.official_name).replace(/[.“”"]/g, '').split(' ');
   const splitA = taglineWords.slice(0, Math.ceil(taglineWords.length / 3)).join(' ').toUpperCase();
   const splitB = taglineWords
     .slice(Math.ceil(taglineWords.length / 3), Math.ceil((taglineWords.length * 2) / 3))
@@ -431,7 +581,6 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       transition={{ duration: 0.38, ease: [0.32, 0.72, 0, 1] }}
       className="fixed inset-0 z-40 overflow-y-auto bg-[#F3F2EE] text-[#111111] swiss-scroll pt-6 md:pt-14 pb-20 md:pb-0"
     >
-      {/* Top Floating Back to Discs Trigger */}
       <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 sm:px-8 pt-2">
         <button
           type="button"
@@ -447,11 +596,11 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
           </span>
         </button>
         <span className="font-eyebrow text-[#111111]/55">
-          DISC {event.indexNumber} · {event.code}
+          {event.code} · {event.registration_mode}
         </span>
       </div>
 
-      {/* ================= 1. CENTERED SWISS HEADER & FULL-WIDTH HAIRLINE SPECS ================= */}
+      {/* 1. CENTERED SWISS HEADER & FULL-WIDTH HAIRLINE SPECS */}
       <section className="relative pt-6 sm:pt-10 pb-8">
         <div className="mx-auto max-w-3xl px-4 text-center">
           <p className="font-eyebrow text-[#891A20] mb-3">{event.category}</p>
@@ -462,33 +611,35 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
               transition={{ duration: 0.52, ease: [0.32, 0.72, 0, 1] }}
               className="font-serif-display text-[44px] sm:text-[74px] leading-[0.95] uppercase tracking-[-0.03em]"
             >
-              {event.title}
+              {event.official_name}
             </motion.h1>
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[12px]">
-            <div>
-              <span className="font-eyebrow text-[#111111]/55 mr-2">FORMAT</span>
-              <span className="font-medium">{event.format}</span>
-            </div>
+            {event.format_label && (
+              <div>
+                <span className="font-eyebrow text-[#111111]/55 mr-2">FORMAT</span>
+                <span className="font-medium">{event.format_label}</span>
+              </div>
+            )}
             <div>
               <span className="font-eyebrow text-[#111111]/55 mr-2">COORDINATORS</span>
-              <span className="font-medium">{event.coordinators.join(' · ')}</span>
+              <span className="font-medium">
+                {event.coordinators.length ? event.coordinators.join(' · ') : 'Film Club REC'}
+              </span>
             </div>
           </div>
         </div>
 
         <div className="mt-8 border-t border-[#111111]/65 text-[12.5px]">
           {[
-            { k: 'TEAM SIZE', v: event.teamLabel },
-            { k: 'PRIZE POOL', v: event.prizePool },
-            { k: 'SCHEDULE', v: `${event.day} · ${event.timeSlot}` },
-            { k: 'VENUE / FEE', v: `${event.venue} · ${event.entryFee}` },
+            { k: 'REGISTRATION MODE', v: `${event.registration_mode} (${event.team_label})` },
+            { k: 'FEE (SERVER-AUTHORITATIVE)', v: feeDisplay },
+            { k: 'SEATS / CAPACITY', v: seatsDisplay },
+            { k: 'SCHEDULE & VENUE', v: event.schedule_display },
+            ...(event.prize_pool ? [{ k: 'PRIZE / RECOGNITION', v: event.prize_pool }] : []),
           ].map((row, idx) => (
-            <div
-              key={row.k}
-              className="relative flex items-center justify-between px-4 sm:px-8 py-2"
-            >
+            <div key={row.k} className="relative flex items-center justify-between px-4 sm:px-8 py-2">
               <motion.div
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
@@ -502,13 +653,11 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
           ))}
         </div>
 
-        {/* Left & Right Registration Crosshairs (+) */}
         <div className="flex items-center justify-between px-3 sm:px-6 pt-8 text-[#111111]/75 font-mono text-[14px] select-none">
           <span>+</span>
           <span>+</span>
         </div>
 
-        {/* Centered Split Action Bar with A24 .btn micro-jitter */}
         <div className="mt-4 flex justify-center px-4">
           <div className="inline-flex items-stretch divide-x divide-[#111111]/55">
             <button
@@ -523,15 +672,14 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
               onClick={() => smoothScrollToSection(registerSectionRef.current)}
               className="a24-btn px-5 sm:px-7 py-3 font-serif-display text-[20px] sm:text-[24px] uppercase tracking-[-0.02em] text-[#111111] hover:text-[#891A20] cursor-pointer"
             >
-              <span className="a24-btn-label">GET PASS STUB</span>
+              <span className="a24-btn-label">REGISTER CREW</span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* ================= 2. 60FPS ORGANIC TORN-PAPER WAVE & CURSOR WAKE BAND ================= */}
+      {/* 2. ORGANIC TORN-PAPER WAVE HERO BAND */}
       <section
-        ref={tornSectionRef}
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -539,7 +687,6 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
           const now = performance.now();
           if (now - lastDropAtRef.current > 40) {
             lastDropAtRef.current = now;
-            // CursorGuard around bottom-right REGISTER CREW area
             const nearBtn = e.clientY - rect.top > rect.height * 0.35 && u > 0.72;
             if (!nearBtn) {
               dropsRef.current.push({ x: u, strength: 1, bornAt: now });
@@ -549,7 +696,7 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
         }}
         className="relative mt-4 w-full overflow-hidden py-24 sm:py-32 text-[#F3F2EE]"
         style={{
-          background: `radial-gradient(circle at ${22 + spotX * 56}% 45%, ${event.palette.bgSecondary} 0%, ${event.palette.bgPrimary} 78%)`,
+          background: `radial-gradient(circle at ${22 + spotX * 56}% 45%, ${event.disc_bg_secondary || '#C83B28'} 0%, ${event.disc_bg_primary || '#160D0E'} 78%)`,
         }}
       >
         <svg
@@ -561,25 +708,12 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
         </svg>
 
         <div className="relative z-10 flex flex-col gap-10 sm:gap-14">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.55, ease: [0.32, 0.72, 0, 1] }}
-            className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-end"
-          >
+          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-end">
             <span className="font-serif-display text-[32px] sm:text-[54px] tracking-[0.04em] opacity-95">
               {splitA}
             </span>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.55, delay: 0.08, ease: [0.32, 0.72, 0, 1] }}
-            className="border-b border-white/25 px-5 sm:px-14 pb-2 flex items-center justify-between gap-4"
-          >
+          </div>
+          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex items-center justify-between gap-4">
             <span className="font-serif-display text-[32px] sm:text-[54px] tracking-[0.04em] opacity-95">
               {splitB}
             </span>
@@ -590,371 +724,763 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
             >
               <span className="a24-btn-label">REGISTER CREW</span>
             </button>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.55, delay: 0.14, ease: [0.32, 0.72, 0, 1] }}
-            className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-center sm:justify-between"
-          >
+          </div>
+          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-center sm:justify-between">
             <span className="font-serif-display text-[32px] sm:text-[54px] tracking-[0.04em] opacity-95">
               {splitC}
             </span>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* ================= 3. OVERVIEW, RULES & JURY RUBRIC ================= */}
-      <section ref={rulesSectionRef} className="mx-auto max-w-5xl px-4 sm:px-8 py-14">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 border-b border-[#111111]/25 pb-12">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.25 }}
-            transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
-            className="md:col-span-5 space-y-4"
-          >
-            <p className="font-eyebrow text-[#891A20]">01 / EVENT BRIEF</p>
-            <p className="text-[15px] leading-relaxed text-[#111111]/90">{event.overview}</p>
-            <div className="pt-2 grid grid-cols-2 gap-2.5">
-              {event.judgingCriteria.map((c) => (
-                <div
-                  key={c.label}
-                  className="border border-[#111111]/30 p-3 flex flex-col justify-between gap-1"
-                >
-                  <span className="text-[12px] font-medium">{c.label}</span>
-                  <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-
-          <div className="md:col-span-7">
-            <p className="font-eyebrow text-[#111111] mb-3">02 / RULES & REGULATIONS</p>
-            <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
-              {event.rules.map((rule, i) => (
-                <motion.li
-                  key={i}
-                  initial={{ opacity: 0, y: 10 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.4 }}
-                  transition={{ duration: 0.36, delay: i * 0.04, ease: [0.32, 0.72, 0, 1] }}
-                  className="flex items-start gap-4 py-3 text-[13px] leading-relaxed"
-                >
-                  <span className="font-mono text-[11px] text-[#891A20] pt-0.5">0{i + 1}</span>
-                  <span className="text-[#111111]/90">{rule}</span>
-                </motion.li>
-              ))}
-            </ol>
           </div>
         </div>
       </section>
 
-      {/* ================= 4. WORKING REGISTRATION & PERFORATED TICKET STUB ================= */}
+      {/* 3. OVERVIEW, RULES & DYNAMIC STRUCTURED CONTENT */}
+      <section ref={rulesSectionRef} className="mx-auto max-w-5xl px-4 sm:px-8 py-14">
+        {event.content_sections && event.content_sections.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 border-b border-[#111111]/25 pb-12">
+            {event.content_sections.map((section, idx) => {
+              const isWide =
+                section.type === 'rules' ||
+                section.type === 'rounds' ||
+                section.items.length > 0;
+              return (
+                <div
+                  key={section.id || `${section.type}-${idx}`}
+                  className={isWide ? 'md:col-span-7 space-y-3' : 'md:col-span-5 space-y-3'}
+                >
+                  <p className="font-eyebrow text-[#891A20]">
+                    {String(idx + 1).padStart(2, '0')} / {section.heading.toUpperCase()}
+                  </p>
+                  {section.body && (
+                    <p className="text-[14.5px] leading-relaxed text-[#111111]/90 whitespace-pre-line">
+                      {section.body}
+                    </p>
+                  )}
+                  {section.items && section.items.length > 0 && (
+                    <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
+                      {section.items.map((item, iIdx) => (
+                        <li key={iIdx} className="flex items-start gap-4 py-3 text-[13px] leading-relaxed">
+                          <span className="font-mono text-[11px] text-[#891A20] pt-0.5">
+                            {String(iIdx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="text-[#111111]/90">{item}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {section.criteria && section.criteria.length > 0 && (
+                    <div className="pt-2 grid grid-cols-2 gap-2.5">
+                      {section.criteria.map((c, cIdx) => (
+                        <div
+                          key={`${c.label}-${cIdx}`}
+                          className="border border-[#111111]/30 p-3 flex flex-col justify-between gap-1"
+                        >
+                          <span className="text-[12px] font-medium">{c.label}</span>
+                          <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 border-b border-[#111111]/25 pb-12">
+            <div className="md:col-span-5 space-y-4">
+              <p className="font-eyebrow text-[#891A20]">01 / EVENT BRIEF</p>
+              <p className="text-[15px] leading-relaxed text-[#111111]/90">
+                {event.description || 'Official Film Club REC event for FILM FEST 2027.'}
+              </p>
+              {event.eligibility && (
+                <div className="border-t border-[#111111]/20 pt-3">
+                  <p className="font-eyebrow text-[#111111]/65 mb-1">ELIGIBILITY</p>
+                  <p className="text-[13px] text-[#111111]/85">{event.eligibility}</p>
+                </div>
+              )}
+              {event.judging_criteria && event.judging_criteria.length > 0 && (
+                <div className="pt-2 grid grid-cols-2 gap-2.5">
+                  {event.judging_criteria.map((c) => (
+                    <div
+                      key={c.label}
+                      className="border border-[#111111]/30 p-3 flex flex-col justify-between gap-1"
+                    >
+                      <span className="text-[12px] font-medium">{c.label}</span>
+                      <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="md:col-span-7">
+              <p className="font-eyebrow text-[#111111] mb-3">02 / RULES & REGULATIONS</p>
+              {event.rules && event.rules.length > 0 ? (
+                <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
+                  {event.rules.map((rule, i) => (
+                    <li key={i} className="flex items-start gap-4 py-3 text-[13px] leading-relaxed">
+                      <span className="font-mono text-[11px] text-[#891A20] pt-0.5">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <span className="text-[#111111]/90">{rule}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="border-y border-[#111111]/25 py-4 text-[13px] text-[#111111]/65">
+                  Detailed competition rules are being finalized by the Film Club REC organizers.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4. REAL BACKEND BOOKING & TEAM MEMBER VALIDATION */}
       <section ref={registerSectionRef} className="mx-auto max-w-3xl px-4 sm:px-8 pb-16">
-        <div className="border border-[#111111] bg-white/45 p-5 sm:p-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#111111]/30 pb-4 mb-6">
+        <div className="border border-[#111111] bg-white/60 p-5 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#111111]/30 pb-4">
             <div>
-              <p className="font-eyebrow text-[#891A20]">03 / OFFICIAL ENTRY</p>
+              <p className="font-eyebrow text-[#891A20]">03 / OFFICIAL BOOKING</p>
               <h2 className="mt-1 font-serif-display text-[28px] sm:text-[32px] uppercase">
-                REGISTER & ISSUE PASS STUB
+                {event.is_registration_open
+                  ? event.registration_mode === 'INDIVIDUAL'
+                    ? 'INDIVIDUAL BOOKING'
+                    : 'TEAM LEADER BOOKING'
+                  : 'REGISTRATIONS CURRENTLY CLOSED'}
               </h2>
             </div>
-            <span className="font-mono text-[11px] text-[#111111]/65">{event.entryFee}</span>
+            <span className="font-mono text-[11px] bg-[#111111] text-[#F3F2EE] px-2 py-1">
+              {feeDisplay}
+            </span>
           </div>
 
-          {generatedStub ? (
-            <div className="space-y-6">
-              <TicketStub registration={generatedStub} />
-              <div className="border-t border-[#111111]/20 pt-4">
+          {!event.is_registration_open ? (
+            <div className="flex items-start gap-3 border border-[#111111]/25 bg-[#F3F2EE] p-4 text-[13px]">
+              <Lock className="h-4 w-4 text-[#111111]/65 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-medium">Registrations are not open yet for {event.official_name}.</p>
+                {onOpenAdmin && (
+                  <button
+                    type="button"
+                    onClick={onOpenAdmin}
+                    className="text-[12px] underline underline-offset-4 text-[#891A20] cursor-pointer"
+                  >
+                    Organizer? Open registrations in Admin Studio →
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : !currentUser ? (
+            <div className="border border-[#111111]/30 bg-[#F3F2EE] p-5 space-y-3">
+              <p className="text-[13.5px] leading-relaxed">
+                {event.registration_mode === 'INDIVIDUAL'
+                  ? 'Sign in with a verified email account to reserve your individual slot.'
+                  : 'Only the Team Leader creates the booking, adds all team members, and pays once for the whole team.'}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="bg-[#111111] px-5 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] transition-colors cursor-pointer"
+              >
+                Sign In / Verify Email OTP to Book →
+              </button>
+            </div>
+          ) : createdBooking ? (
+            (() => {
+              const ticketPayload = bookingToTicketPayload(createdBooking);
+              return (
+                <div className="space-y-4 border border-[#111111] bg-[#F3F2EE] p-5">
+                  {createdBooking.status === 'CONFIRMED' && ticketPayload ? (
+                    <TicketStub ticket={ticketPayload} />
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-[#891A20]" />
+                        <p className="font-eyebrow text-[#111111]">
+                          {createdBooking.status === 'REFUND_PENDING'
+                            ? 'CAPACITY FILLED · REFUND PENDING'
+                            : `BOOKING SAVED · AWAITING PAYMENT (${createdBooking.status})`}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 border-y border-[#111111]/25 py-3">
+                        <div>
+                          <span className="font-mono text-[12px] bg-[#111111] text-[#F3F2EE] px-2 py-0.5">
+                            {createdBooking.booking_ref}
+                          </span>
+                          {createdBooking.team_name && (
+                            <span className="ml-2.5 text-[13px] font-medium">
+                              {createdBooking.team_name}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[14px] font-semibold">
+                          Authoritative Fee: ₹{createdBooking.amount_rupees}
+                        </span>
+                      </div>
+                      <div className="border border-[#111111]/30 bg-white p-4 space-y-2 text-[12px]">
+                        <p className="font-eyebrow text-[#891A20]">BOOKING &amp; PAYMENT SUMMARY</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="font-eyebrow text-[#111111]/55 block">EVENT NAME</span>
+                            <span className="font-medium">{createdBooking.event.official_name}</span>
+                          </div>
+                          <div>
+                            <span className="font-eyebrow text-[#111111]/55 block">TEAM NAME</span>
+                            <span className="font-medium">
+                              {createdBooking.team_name || 'Individual Entry'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-eyebrow text-[#111111]/55 block">TEAM LEADER</span>
+                            <span className="font-medium">
+                              {createdBooking.members.find((m) => m.is_leader)?.full_name ||
+                                currentUser.full_name}{' '}
+                              <span className="font-mono text-[10px] text-[#891A20]">
+                                (TEAM LEADER)
+                              </span>
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-eyebrow text-[#111111]/55 block">PARTICIPANTS</span>
+                            <span className="font-medium">{createdBooking.members.length}</span>
+                          </div>
+                          <div>
+                            <span className="font-eyebrow text-[#111111]/55 block">EVENT FEE</span>
+                            <span className="font-medium">
+                              ₹{createdBooking.amount_rupees}{' '}
+                              {createdBooking.booking_type === 'TEAM' ? 'per team' : 'per participant'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-eyebrow text-[#111111]/55 block">TOTAL PAYABLE</span>
+                            <span className="font-mono font-semibold text-[#891A20]">
+                              ₹{createdBooking.amount_rupees}
+                            </span>
+                          </div>
+                        </div>
+                        {createdBooking.booking_type === 'TEAM' && (
+                          <p className="border-t border-[#111111]/15 pt-2 text-[11.5px] text-[#111111]/75">
+                            Team fee covers the entire registered team (fee is per team, not per
+                            participant).
+                          </p>
+                        )}
+                      </div>
+                      <p className="text-[12.5px] text-[#111111]/75">
+                        {createdBooking.status === 'REFUND_PENDING'
+                          ? 'All seats were confirmed before this payment cleared. Our finance team will process an automatic refund.'
+                          : `${createdBooking.members.length} participant(s) saved. Complete server-verified Razorpay checkout to confirm this booking and issue your single QR ticket.`}
+                      </p>
+                    </>
+                  )}
+
+                  {paymentError && (
+                    <p className="border border-[#891A20] bg-[#891A20]/10 px-3 py-2 text-[12px] text-[#891A20]">
+                      {paymentError}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    {(createdBooking.status === 'PENDING_PAYMENT' ||
+                      createdBooking.status === 'PAYMENT_FAILED') && (
+                      <button
+                        type="button"
+                        disabled={payingBooking}
+                        onClick={handlePayNow}
+                        className="inline-flex items-center gap-2 bg-[#891A20] px-5 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#111111] transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        <span>
+                          {payingBooking
+                            ? 'Verifying Payment...'
+                            : createdBooking.amount_paise === 0
+                              ? 'Confirm Free Slot →'
+                              : `Pay ₹${createdBooking.amount_rupees} Now →`}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={onOpenMyBookings}
+                      className="bg-[#111111] px-4 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+                    >
+                      View in My Bookings →
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
+          ) : showBookingSummary ? (
+            <div className="border border-[#111111] bg-[#F3F2EE] p-5 space-y-4">
+              <div className="border-b border-[#111111]/25 pb-3">
+                <p className="font-eyebrow text-[#891A20]">PRE-CHECKOUT BOOKING SUMMARY</p>
+                <h3 className="font-serif-display text-[26px] uppercase leading-none mt-1">
+                  REVIEW BEFORE PAYMENT ORDER
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px] bg-white border border-[#111111]/25 p-4">
+                <div>
+                  <span className="block font-eyebrow text-[#111111]/55">EVENT NAME</span>
+                  <span className="font-medium">{event.official_name}</span>
+                </div>
+                <div>
+                  <span className="block font-eyebrow text-[#111111]/55">
+                    {event.registration_mode === 'TEAM' ? 'TEAM NAME' : 'ENTRY TYPE'}
+                  </span>
+                  <span className="font-medium">
+                    {event.registration_mode === 'TEAM' ? teamName.trim() : 'Individual Entry'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-eyebrow text-[#111111]/55">
+                    {event.registration_mode === 'TEAM' ? 'TEAM LEADER' : 'PARTICIPANT'}
+                  </span>
+                  <span className="font-medium">
+                    {currentUser.full_name || currentUser.email}{' '}
+                    <span className="font-mono text-[10px] text-[#891A20]">
+                      ({leaderYear})
+                    </span>
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-eyebrow text-[#111111]/55">NUMBER OF PARTICIPANTS</span>
+                  <span className="font-medium">
+                    {totalParticipants} {totalParticipants === 1 ? 'Member' : 'Members'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-eyebrow text-[#111111]/55">EVENT FEE</span>
+                  <span className="font-medium">{feeDisplay}</span>
+                </div>
+                <div>
+                  <span className="block font-eyebrow text-[#111111]/55">TOTAL PAYABLE AMOUNT</span>
+                  <span className="font-mono text-[16px] font-semibold text-[#891A20]">
+                    ₹{event.fee_rupees}
+                  </span>
+                </div>
+              </div>
+
+              {event.registration_mode === 'TEAM' && (
+                <p className="border border-[#111111]/25 bg-white/80 px-3 py-2 text-[12px] text-[#111111]/85">
+                  <strong>Fee Policy:</strong> This fee is <strong>per team</strong>, not per
+                  participant. One booking issues one QR pass admitting all {totalParticipants}{' '}
+                  registered team members.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setGeneratedStub(null)}
-                  className="text-[12px] underline underline-offset-4 text-[#111111]/75 hover:text-[#111111] cursor-pointer"
+                  disabled={submittingBooking}
+                  onClick={() => setShowBookingSummary(false)}
+                  className="border border-[#111111] px-4 py-2.5 text-[12px] font-medium uppercase tracking-wider hover:bg-[#111111]/5 cursor-pointer"
                 >
-                  ← Register another crew / edit submission
+                  ← Edit Crew Details
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingBooking}
+                  onClick={handleBookingSubmit}
+                  className="bg-[#891A20] px-6 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#111111] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {submittingBooking
+                    ? 'Creating Booking...'
+                    : `Confirm & Proceed to Payment (₹${event.fee_rupees}) →`}
                 </button>
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div>
-                <label className="block font-eyebrow text-[#111111]/70 mb-2">
-                  ENTRY FORMAT ({event.teamLabel})
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={!canSolo}
-                    onClick={() => setEntryMode('solo')}
-                    className={`flex items-center justify-center gap-2 border py-2 text-[12px] font-medium transition-colors ${
-                      !canSolo
-                        ? 'opacity-35 cursor-not-allowed border-[#111111]/20'
-                        : entryMode === 'solo'
-                          ? 'border-[#111111] bg-[#111111] text-[#F3F2EE] cursor-pointer'
-                          : 'border-[#111111]/35 hover:border-[#111111] cursor-pointer'
-                    }`}
-                  >
-                    <User className="h-3.5 w-3.5" />
-                    <span>Solo Entry</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canTeam}
-                    onClick={() => setEntryMode('team')}
-                    className={`flex items-center justify-center gap-2 border py-2 text-[12px] font-medium transition-colors ${
-                      !canTeam
-                        ? 'opacity-35 cursor-not-allowed border-[#111111]/20'
-                        : entryMode === 'team'
-                          ? 'border-[#111111] bg-[#111111] text-[#F3F2EE] cursor-pointer'
-                          : 'border-[#111111]/35 hover:border-[#111111] cursor-pointer'
-                    }`}
-                  >
-                    <Users className="h-3.5 w-3.5" />
-                    <span>Team / Crew Entry</span>
-                  </button>
-                </div>
-              </div>
-
-              {entryMode === 'team' && (
+            <form onSubmit={handleReviewSummary} noValidate className="space-y-5">
+              {event.registration_mode === 'TEAM' && (
                 <div>
                   <label className="block font-eyebrow text-[#111111]/70 mb-1.5">
-                    TEAM / PRODUCTION HOUSE NAME (OPTIONAL)
+                    TEAM NAME *
                   </label>
                   <input
                     type="text"
+                    required
                     value={teamName}
                     onChange={(e) => setTeamName(e.target.value)}
                     placeholder="e.g., Celluloid Collective"
-                    className="w-full border border-[#111111]/40 bg-white/80 px-3 py-2 text-[13px] focus:border-[#111111] focus:outline-none"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
                   />
+                  {fieldErrors.team_name && (
+                    <p className="mt-1 text-[11px] text-[#891A20]">{fieldErrors.team_name}</p>
+                  )}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-eyebrow text-[#111111]/70 mb-1.5">
-                    LEAD PARTICIPANT NAME *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={leadName}
-                    onChange={(e) => setLeadName(e.target.value)}
-                    placeholder="Full name"
-                    className="w-full border border-[#111111]/40 bg-white/80 px-3 py-2 text-[13px] focus:border-[#111111] focus:outline-none"
-                  />
+              <div className="border border-[#111111]/25 bg-[#F3F2EE]/80 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-eyebrow text-[#111111]">
+                    {event.registration_mode === 'TEAM'
+                      ? `TEAM LEADER (${currentUser.email})`
+                      : `PARTICIPANT (${currentUser.email})`}
+                  </p>
+                  {event.registration_mode === 'TEAM' && (
+                    <span className="bg-[#891A20] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#F3F2EE]">
+                      TEAM LEADER
+                    </span>
+                  )}
                 </div>
-                <div>
-                  <label className="block font-eyebrow text-[#111111]/70 mb-1.5">
-                    PHONE NUMBER *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98XXX XXXXX"
-                    className="w-full border border-[#111111]/40 bg-white/80 px-3 py-2 text-[13px] focus:border-[#111111] focus:outline-none"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-eyebrow text-[#111111]/65 mb-1">PHONE *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={leaderPhone}
+                      onChange={(e) => setLeaderPhone(e.target.value)}
+                      placeholder="98XXXXXXXX"
+                      className="w-full border border-[#111111]/35 bg-white px-3 py-2 text-[12.5px]"
+                    />
+                    {fieldErrors.leader_phone && (
+                      <p className="mt-1 text-[11px] text-[#891A20]">{fieldErrors.leader_phone}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block font-eyebrow text-[#111111]/65 mb-1">COLLEGE / INSTITUTION *</label>
+                    <input
+                      type="text"
+                      required
+                      value={leaderCollege}
+                      onChange={(e) => setLeaderCollege(e.target.value)}
+                      placeholder="e.g., Rajalakshmi Engineering College"
+                      className="w-full border border-[#111111]/35 bg-white px-3 py-2 text-[12.5px]"
+                    />
+                    {fieldErrors.leader_college && (
+                      <p className="mt-1 text-[11px] text-[#891A20]">{fieldErrors.leader_college}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block font-eyebrow text-[#111111]/65 mb-1">DEPARTMENT</label>
+                    <input
+                      type="text"
+                      value={leaderDept}
+                      onChange={(e) => setLeaderDept(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full border border-[#111111]/35 bg-white px-3 py-2 text-[12.5px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-eyebrow text-[#111111]/65 mb-1">YEAR OF STUDY *</label>
+                    <select
+                      required
+                      value={leaderYear}
+                      onChange={(e) => setLeaderYear(e.target.value)}
+                      className="w-full border border-[#111111]/35 bg-white px-3 py-2 text-[12.5px]"
+                    >
+                      <option value="">Select Year...</option>
+                      {YEAR_OPTIONS.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                    {fieldErrors.leader_year && (
+                      <p className="mt-1 text-[11px] text-[#891A20]">{fieldErrors.leader_year}</p>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-eyebrow text-[#111111]/70 mb-1.5">
-                    COLLEGE / INSTITUTION *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={college}
-                    onChange={(e) => setCollege(e.target.value)}
-                    placeholder="e.g., Rajalakshmi Engg. College"
-                    className="w-full border border-[#111111]/40 bg-white/80 px-3 py-2 text-[13px] focus:border-[#111111] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-eyebrow text-[#111111]/70 mb-1.5">
-                    EMAIL ADDRESS *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="crew@college.edu"
-                    className="w-full border border-[#111111]/40 bg-white/80 px-3 py-2 text-[13px] focus:border-[#111111] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {entryMode === 'team' && maxAdditionalMembers > 0 && (
-                <div className="border-t border-[#111111]/20 pt-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="font-eyebrow text-[#111111]/70">
-                      CO-CREW MEMBERS (MAX {maxAdditionalMembers} ADDITIONAL)
-                    </label>
-                    {members.length < maxAdditionalMembers && (
+              {event.registration_mode === 'TEAM' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-eyebrow text-[#111111]/75">
+                        TEAM ROSTER ({event.team_label})
+                      </span>
+                      <span className="font-mono text-[10.5px] bg-[#111111] text-[#F3F2EE] px-2 py-0.5">
+                        {totalParticipants} {totalParticipants === 1 ? 'MEMBER' : 'MEMBERS'} ADDED
+                      </span>
+                    </div>
+                    {coMembers.length < maxExtraMembers && (
                       <button
                         type="button"
-                        onClick={() => setMembers([...members, ''])}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#111111] hover:text-[#891A20] cursor-pointer"
+                        onClick={() =>
+                          setCoMembers([
+                            ...coMembers,
+                            {
+                              full_name: '',
+                              email: '',
+                              phone: '',
+                              college: leaderCollege,
+                              year_of_study: '',
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 text-[11.5px] font-medium hover:text-[#891A20] cursor-pointer"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-3.5 w-3.5" />
                         <span>Add Member</span>
                       </button>
                     )}
                   </div>
-                  <div className="space-y-2">
-                    {members.map((member, idx) => (
-                      <div key={idx} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={member}
-                          onChange={(e) => {
-                            const next = [...members];
-                            next[idx] = e.target.value;
-                            setMembers(next);
-                          }}
-                          placeholder={`Crew member ${idx + 2} (Name & Role)`}
-                          className="flex-1 border border-[#111111]/40 bg-white/80 px-3 py-1.5 text-[12.5px] focus:border-[#111111] focus:outline-none"
-                        />
-                        {members.length > Math.max(0, event.teamMin - 1) && (
+
+                  {coMembers.map((m, idx) => (
+                    <div key={idx} className="border border-[#111111]/25 bg-white/80 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] text-[#891A20]">
+                          MEMBER {idx + 2}
+                        </span>
+                        {coMembers.length > Math.max(0, (event.min_team_size ?? 1) - 1) && (
                           <button
                             type="button"
-                            onClick={() => setMembers(members.filter((_, i) => i !== idx))}
-                            className="p-1.5 text-[#111111]/55 hover:text-[#891A20] cursor-pointer"
-                            aria-label="Remove crew member"
+                            onClick={() => setMemberToRemoveIdx(idx)}
+                            aria-label={`Remove Member ${idx + 2}`}
+                            className="text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
-                    ))}
-                  </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <input
+                            type="text"
+                            required
+                            value={m.full_name}
+                            onChange={(e) => {
+                              const next = [...coMembers];
+                              next[idx] = { ...next[idx], full_name: e.target.value };
+                              setCoMembers(next);
+                            }}
+                            placeholder="Full name *"
+                            className="w-full border border-[#111111]/35 px-2.5 py-1.5 text-[12px]"
+                          />
+                          {fieldErrors[`m_${idx}_name`] && (
+                            <p className="mt-0.5 text-[10.5px] text-[#891A20]">
+                              {fieldErrors[`m_${idx}_name`]}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <input
+                            type="email"
+                            required
+                            value={m.email}
+                            onChange={(e) => {
+                              const next = [...coMembers];
+                              next[idx] = { ...next[idx], email: e.target.value };
+                              setCoMembers(next);
+                            }}
+                            placeholder="Email *"
+                            className="w-full border border-[#111111]/35 px-2.5 py-1.5 text-[12px]"
+                          />
+                          {fieldErrors[`m_${idx}_email`] && (
+                            <p className="mt-0.5 text-[10.5px] text-[#891A20]">
+                              {fieldErrors[`m_${idx}_email`]}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <input
+                            type="tel"
+                            required
+                            value={m.phone}
+                            onChange={(e) => {
+                              const next = [...coMembers];
+                              next[idx] = { ...next[idx], phone: e.target.value };
+                              setCoMembers(next);
+                            }}
+                            placeholder="Phone *"
+                            className="w-full border border-[#111111]/35 px-2.5 py-1.5 text-[12px]"
+                          />
+                          {fieldErrors[`m_${idx}_phone`] && (
+                            <p className="mt-0.5 text-[10.5px] text-[#891A20]">
+                              {fieldErrors[`m_${idx}_phone`]}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <input
+                            type="text"
+                            required
+                            value={m.college}
+                            onChange={(e) => {
+                              const next = [...coMembers];
+                              next[idx] = { ...next[idx], college: e.target.value };
+                              setCoMembers(next);
+                            }}
+                            placeholder="College *"
+                            className="w-full border border-[#111111]/35 px-2.5 py-1.5 text-[12px]"
+                          />
+                          {fieldErrors[`m_${idx}_college`] && (
+                            <p className="mt-0.5 text-[10.5px] text-[#891A20]">
+                              {fieldErrors[`m_${idx}_college`]}
+                            </p>
+                          )}
+                        </div>
+                        <div className="sm:col-span-2">
+                          <select
+                            required
+                            value={m.year_of_study || ''}
+                            onChange={(e) => {
+                              const next = [...coMembers];
+                              next[idx] = { ...next[idx], year_of_study: e.target.value };
+                              setCoMembers(next);
+                            }}
+                            className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
+                          >
+                            <option value="">Year of Study *</option>
+                            {YEAR_OPTIONS.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                          {fieldErrors[`m_${idx}_year`] && (
+                            <p className="mt-0.5 text-[10.5px] text-[#891A20]">
+                              {fieldErrors[`m_${idx}_year`]}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
-              {(event.requiresLink || event.linkLabel) && (
-                <div className="border-t border-[#111111]/20 pt-4">
-                  <label className="flex items-center gap-1.5 font-eyebrow text-[#111111]/70 mb-1.5">
+              {event.requires_submission_link && (
+                <div>
+                  <label className="flex items-center gap-1.5 font-eyebrow text-[#111111]/70 mb-1">
                     <Film className="h-3 w-3 text-[#891A20]" />
-                    <span>
-                      {event.linkLabel || 'SUBMISSION URL'}
-                      {event.requiresLink ? ' *' : ''}
-                    </span>
+                    <span>{event.submission_link_label || 'SUBMISSION URL'} *</span>
                   </label>
                   <input
                     type="url"
-                    required={event.requiresLink}
+                    required
                     value={submissionLink}
                     onChange={(e) => setSubmissionLink(e.target.value)}
                     placeholder={
-                      event.linkPlaceholder || 'https://youtu.be/... or https://drive.google.com/...'
+                      event.submission_link_placeholder ||
+                      'https://youtu.be/... or https://drive.google.com/...'
                     }
-                    className="w-full border border-[#111111]/40 bg-white/80 px-3 py-2 font-mono text-[12px] focus:border-[#111111] focus:outline-none"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 font-mono text-[12px]"
                   />
-                  <p className="mt-1 text-[11px] text-[#111111]/55">
-                    Ensure sharing permissions are set to “Unlisted” or “Anyone with the link can view”.
-                  </p>
+                  {fieldErrors.submission_link && (
+                    <p className="mt-1 text-[11px] text-[#891A20]">{fieldErrors.submission_link}</p>
+                  )}
                 </div>
               )}
 
-              {errorMsg && (
+              {bookingError && (
                 <p className="border border-[#891A20] bg-[#891A20]/10 px-3 py-2 text-[12px] text-[#891A20]">
-                  {errorMsg}
+                  {bookingError}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="w-full bg-[#111111] py-3 text-[12px] font-medium tracking-wider uppercase text-[#F3F2EE] hover:bg-[#891A20] transition-colors cursor-pointer"
+                disabled={submittingBooking}
+                className="w-full bg-[#111111] py-3 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] transition-colors cursor-pointer disabled:opacity-50"
               >
-                Generate Official Festival Pass Stub
+                {submittingBooking
+                  ? 'Validating & Reserving...'
+                  : `Review Summary (${feeDisplay}) →`}
               </button>
             </form>
           )}
         </div>
       </section>
 
-      {/* ================= 5. LIVELY 3D SUSPENDED PEEKING "NEXT EVENT" DISC FOOTER ================= */}
-      <section className="relative overflow-hidden pt-12">
-        <motion.div
-          animate={{ scaleX: isCollapsingNext ? 0 : 1, opacity: isCollapsingNext ? 0 : 1 }}
-          transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-          className="h-[0.5px] w-full bg-[#111111]/45"
-        />
-        <div className="relative px-4 sm:px-12 py-3 flex items-center justify-between">
-          <span className="font-eyebrow text-[#111111]/55">
-            {spoolRender.charge > 0.04
-              ? `KEEP SCROLLING · ${Math.round(spoolRender.charge * 100)}%`
-              : 'NEXT EVENT DISC'}
-          </span>
-          <motion.span
-            animate={{ opacity: isCollapsingNext ? 0 : 1 }}
-            className="font-serif-display text-[30px] sm:text-[54px] uppercase leading-none"
-          >
-            {nextEvent.discTitleMain}
-          </motion.span>
+      {/* 5. LIVELY 3D SUSPENDED PEEKING "NEXT EVENT" DISC FOOTER */}
+      {nextEvent && (
+        <section className="relative overflow-hidden pt-12">
           <motion.div
-            animate={{ scaleX: isCollapsingNext ? 0 : 1 }}
+            animate={{ scaleX: isCollapsingNext ? 0 : 1, opacity: isCollapsingNext ? 0 : 1 }}
             transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-            className="absolute bottom-0 inset-x-0 h-[0.5px] bg-[#111111]/45"
+            className="h-[0.5px] w-full bg-[#111111]/45"
           />
-        </div>
-        <div className="relative px-4 sm:px-12 py-3 flex items-center justify-between">
-          <motion.span
-            animate={{ opacity: isCollapsingNext ? 0 : 1 }}
-            className="font-serif-display text-[30px] sm:text-[54px] uppercase leading-none"
-          >
-            {nextEvent.discTitleSub || nextEvent.category}
-          </motion.span>
-          <span className="font-eyebrow text-[#111111]/55 hidden sm:inline">
-            KEEP SCROLLING TO SPOOL · OR CLICK DISC →
-          </span>
-          <motion.div
-            animate={{ scaleX: isCollapsingNext ? 0 : 1 }}
-            transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-            className="absolute bottom-0 inset-x-0 h-[0.5px] bg-[#111111]/45"
-          />
-        </div>
-
-        {/* 3D Tilted Peeking Disc: arrives with scroll, lifts & scales on overscroll beneath fixed studio glare */}
-        <div
-          className="relative flex justify-center h-[215px] sm:h-[265px] overflow-hidden pt-8"
-          style={{ perspective: '1050px' }}
-        >
-          <button
-            type="button"
-            onClick={onJumpNextEvent}
-            onMouseEnter={() => setNextHovered(true)}
-            onMouseLeave={() => setNextHovered(false)}
-            aria-label={`Jump to next event: ${nextEvent.title}`}
-            className="cursor-pointer transition-transform duration-300 ease-out"
-            style={{
-              transform: `translateY(${-spoolRender.liftPx - (nextHovered ? 12 : 0)}px) scale(${spoolRender.scale})`,
-            }}
-          >
-            <BluRayDisc
-              event={nextEvent}
-              isActive={true}
-              isFlipped={false}
-              isHovered={nextHovered}
-              labelSpinDeg={spoolRender.spinDeg}
-              scrollChargeProgress={spoolRender.charge}
-              baseTilt3D={{
-                x: 18 - spoolRender.charge * 4,
-                y: -6 + spoolRender.leanDeg,
-                z: 0,
-              }}
-              sizePx={410}
+          <div className="relative px-4 sm:px-12 py-3 flex items-center justify-between">
+            <span className="font-eyebrow text-[#111111]/55">
+              {spoolRender.charge > 0.04
+                ? `KEEP SCROLLING · ${Math.round(spoolRender.charge * 100)}%`
+                : 'NEXT EVENT DISC'}
+            </span>
+            <motion.span
+              animate={{ opacity: isCollapsingNext ? 0 : 1 }}
+              className="font-serif-display text-[30px] sm:text-[54px] uppercase leading-none"
+            >
+              {nextEvent.disc_title_main || nextEvent.official_name}
+            </motion.span>
+            <motion.div
+              animate={{ scaleX: isCollapsingNext ? 0 : 1 }}
+              transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+              className="absolute bottom-0 inset-x-0 h-[0.5px] bg-[#111111]/45"
             />
-          </button>
-        </div>
-      </section>
+          </div>
+          <div className="relative px-4 sm:px-12 py-3 flex items-center justify-between">
+            <motion.span
+              animate={{ opacity: isCollapsingNext ? 0 : 1 }}
+              className="font-serif-display text-[30px] sm:text-[54px] uppercase leading-none"
+            >
+              {nextEvent.disc_title_sub || nextEvent.category}
+            </motion.span>
+            <span className="font-eyebrow text-[#111111]/55 hidden sm:inline">
+              KEEP SCROLLING TO SPOOL · OR CLICK DISC →
+            </span>
+            <motion.div
+              animate={{ scaleX: isCollapsingNext ? 0 : 1 }}
+              transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+              className="absolute bottom-0 inset-x-0 h-[0.5px] bg-[#111111]/45"
+            />
+          </div>
+
+          <div
+            className="relative flex justify-center h-[215px] sm:h-[265px] overflow-hidden pt-8"
+            style={{ perspective: '1050px' }}
+          >
+            <button
+              type="button"
+              onClick={onJumpNextEvent}
+              onMouseEnter={() => setNextHovered(true)}
+              onMouseLeave={() => setNextHovered(false)}
+              aria-label={`Jump to next event: ${nextEvent.official_name}`}
+              className="cursor-pointer transition-transform duration-300 ease-out"
+              style={{
+                transform: `translateY(${-spoolRender.liftPx - (nextHovered ? 12 : 0)}px) scale(${spoolRender.scale})`,
+              }}
+            >
+              <BluRayDisc
+                event={nextEvent}
+                isActive={true}
+                isFlipped={false}
+                isHovered={nextHovered}
+                labelSpinDeg={spoolRender.spinDeg}
+                scrollChargeProgress={spoolRender.charge}
+                baseTilt3D={{
+                  x: 18 - spoolRender.charge * 4,
+                  y: -6 + spoolRender.leanDeg,
+                  z: 0,
+                }}
+                sizePx={410}
+              />
+            </button>
+          </div>
+        </section>
+      )}
+      <ConfirmDialog
+        isOpen={memberToRemoveIdx !== null}
+        title="Remove Team Member?"
+        description={
+          memberToRemoveIdx !== null
+            ? `Remove ${coMembers[memberToRemoveIdx]?.full_name?.trim() || `Member ${memberToRemoveIdx + 2}`} from the ${teamName.trim() || 'team'} registration roster?`
+            : ''
+        }
+        confirmLabel="Remove Member"
+        variant="danger"
+        onConfirm={() => {
+          if (memberToRemoveIdx !== null) {
+            setCoMembers((prev) => prev.filter((_, i) => i !== memberToRemoveIdx));
+            setMemberToRemoveIdx(null);
+            setFieldErrors({});
+          }
+        }}
+        onCancel={() => setMemberToRemoveIdx(null)}
+      />
     </motion.div>
   );
 };

@@ -207,4 +207,8 @@ body {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  #printable-ticket-stub svg {
+    shape-rendering: crispEdges !important;
+    display: block !important;
+  }
 }

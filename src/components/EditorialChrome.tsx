@@ -1,15 +1,13 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpRight, RotateCw } from 'lucide-react';
-import type { EventItem, PullQuote } from '../data/events';
+import { ArrowUpRight } from 'lucide-react';
+import type { FestivalEvent, PullQuote } from '../types/api';
 
 interface EditorialChromeProps {
-  event: EventItem;
+  event: FestivalEvent;
   activeIndex: number;
   totalCount: number;
   onOpenDossier: () => void;
-  isFlipped: boolean;
-  onToggleFlip: () => void;
   isSettling?: boolean;
   isZoomingIntoDossier?: boolean;
 }
@@ -48,7 +46,7 @@ const QuoteColumn: React.FC<{ quote: PullQuote; delayBase: number; className?: s
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.28, delay: delayBase, ease: [0.32, 0.72, 0, 1] }}
     >
-      <StarRow rating={quote.stars} />
+      <StarRow rating={quote.stars || 5} />
     </motion.div>
     <div className="flex flex-col items-center gap-1">
       <div className="overflow-hidden">
@@ -72,16 +70,18 @@ const QuoteColumn: React.FC<{ quote: PullQuote; delayBase: number; className?: s
             {quote.quoteLine1}
           </motion.span>
         </span>
-        <span className="block overflow-hidden">
-          <motion.span
-            initial={{ y: '115%' }}
-            animate={{ y: '0%' }}
-            transition={{ duration: 0.42, delay: delayBase + 0.14, ease: [0.32, 0.72, 0, 1] }}
-            className="block whitespace-nowrap"
-          >
-            {quote.quoteLine2}
-          </motion.span>
-        </span>
+        {quote.quoteLine2 && (
+          <span className="block overflow-hidden">
+            <motion.span
+              initial={{ y: '115%' }}
+              animate={{ y: '0%' }}
+              transition={{ duration: 0.42, delay: delayBase + 0.14, ease: [0.32, 0.72, 0, 1] }}
+              className="block whitespace-nowrap"
+            >
+              {quote.quoteLine2}
+            </motion.span>
+          </span>
+        )}
       </div>
     </div>
   </div>
@@ -92,21 +92,38 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
   activeIndex,
   totalCount,
   onOpenDossier,
-  isFlipped,
-  onToggleFlip,
   isSettling = false,
   isZoomingIntoDossier = false,
 }) => {
+  const feeUnit = event.registration_mode === 'INDIVIDUAL' ? 'per participant' : 'per team';
+  const feeText = event.fee_paise > 0 ? `₹${event.fee_rupees} ${feeUnit}` : 'Free Entry';
+  const seatsText = event.capacity !== null ? `${event.capacity} Seats` : 'Open / Organiser Cap TBD';
+
   const rows = [
     { label: 'CATEGORY', value: event.category },
-    { label: 'EDITION', value: event.edition },
-    { label: 'FORMAT', value: event.format },
-    { label: 'COORDINATORS', value: event.coordinators.join('\n') },
+    { label: 'ENTRY & FEE', value: `${event.team_label}\n${feeText}` },
+    { label: 'SEATS', value: seatsText },
+    {
+      label: 'COORDINATORS',
+      value: event.coordinators.length ? event.coordinators.join('\n') : 'Film Club REC',
+    },
   ];
+
+  const quotes: PullQuote[] =
+    event.pull_quotes && event.pull_quotes.length > 0
+      ? event.pull_quotes
+      : [
+          {
+            publication: 'FILM FEST 2027 · REC',
+            quoteLine1: `“${(event.tagline || event.official_name).toUpperCase().slice(0, 26)}”`,
+            quoteLine2: event.is_registration_open ? 'REGISTRATIONS OPEN' : 'EVENT DOSSIER READY',
+            stars: 5,
+          },
+        ];
 
   return (
     <>
-      {/* TOP-LEFT STACKED HAIRLINE METADATA ROWS (Full-width on mobile like A24, compact left on desktop) */}
+      {/* TOP-LEFT STACKED HAIRLINE METADATA ROWS */}
       <motion.aside
         animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
         transition={{ duration: 0.22 }}
@@ -114,7 +131,7 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
       >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
-            key={event.id}
+            key={event.slug}
             initial={{ opacity: 1 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.14 } }}
@@ -127,16 +144,13 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
                 transition={{ duration: 0.44, ease: [0.32, 0.72, 0, 1] }}
                 className="font-serif-display text-[28px] lg:text-[31px] uppercase text-[#111111]"
               >
-                {event.title}
+                {event.official_name}
               </motion.h1>
             </div>
 
             <div className="flex flex-col">
               {rows.map((row, idx) => (
-                <div
-                  key={row.label}
-                  className="relative flex items-start justify-between gap-4 py-[6px]"
-                >
+                <div key={row.label} className="relative flex items-start justify-between gap-4 py-[6px]">
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: 1 }}
@@ -193,43 +207,36 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
                 onClick={onOpenDossier}
                 className="group inline-flex items-center gap-1.5 border border-[#111111] bg-[#111111] px-3 py-1.5 text-[11px] font-medium tracking-tight text-[#F3F2EE] transition-colors hover:bg-[#891A20] hover:border-[#891A20] cursor-pointer"
               >
-                <span>Open Event Dossier / Register</span>
+                <span>Open Event Dossier</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </button>
-              <button
-                type="button"
-                onClick={onToggleFlip}
-                title="Flip Blu-ray disc (Spacebar)"
-                className="inline-flex items-center gap-1 border border-[#111111]/35 bg-transparent px-2.5 py-1.5 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#111111]/5 cursor-pointer"
-              >
-                <RotateCw className={`h-3 w-3 transition-transform duration-500 ${isFlipped ? 'rotate-180' : ''}`} />
-                <span className="hidden sm:inline">{isFlipped ? 'Front' : 'Flip'}</span>
-              </button>
               <span className="ml-auto font-eyebrow text-[#111111]/50 shrink-0">
-                0{activeIndex + 1}/0{totalCount}
+                {String(activeIndex + 1).padStart(2, '0')}/{String(totalCount).padStart(2, '0')}
               </span>
             </div>
           </motion.div>
         </AnimatePresence>
       </motion.aside>
 
-      {/* BOTTOM PULL-QUOTES: dual on >=640px, single primary quote cleanly above mobile bottom pill */}
+      {/* BOTTOM PULL-QUOTES (hidden on small mobile like A24 to keep the chevron stage clean) */}
       <motion.div
         animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
         transition={{ duration: 0.2 }}
-        className="order-3 pointer-events-none z-40 flex w-full flex-col items-center justify-end pb-24 md:pb-5 px-4"
+        className="order-3 hidden md:flex pointer-events-none z-40 w-full flex-col items-center justify-end pb-5 px-4"
       >
         <AnimatePresence mode="popLayout" initial={false}>
           {!isSettling && (
             <motion.div
-              key={`${event.id}-quotes`}
+              key={`${event.slug}-quotes`}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.14 } }}
               className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-12"
             >
-              <QuoteColumn quote={event.pullQuotes[0]} delayBase={0.02} />
-              <QuoteColumn quote={event.pullQuotes[1]} delayBase={0.08} className="hidden sm:flex" />
+              <QuoteColumn quote={quotes[0]} delayBase={0.02} />
+              {quotes[1] && (
+                <QuoteColumn quote={quotes[1]} delayBase={0.08} className="hidden sm:flex" />
+              )}
             </motion.div>
           )}
         </AnimatePresence>

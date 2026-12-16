@@ -1,0 +1,1669 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Eye,
+  Image as ImageIcon,
+  LogOut,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type {
+  AuthUser,
+  DiscMotif,
+  EventContentSection,
+  EventContentSectionType,
+  EventCoordinatorSummary,
+  FestivalDay,
+  FestivalEvent,
+  JudgingCriterion,
+  RegistrationMode,
+  TitleFont,
+} from '../../types/api';
+import {
+  createAdminEvent,
+  deleteAdminEvent,
+  fetchAdminCoordinators,
+  fetchAdminEvents,
+  fetchPublicEvents,
+  logoutUser,
+  updateAdminEvent,
+} from '../../lib/api-client';
+import { BluRayDisc } from '../../components/BluRayDisc';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { AdminOperationsPanel, type OperationsTab } from './AdminOperationsPanel';
+
+interface AdminEventsViewProps {
+  currentUser: AuthUser | null;
+  initialTab?: 'events' | OperationsTab;
+  onAuthChange: (user: AuthUser | null) => void;
+  onEventsMutated: () => Promise<void>;
+  onClose: () => void;
+}
+
+interface EventDraft {
+  id: number | null;
+  official_name: string;
+  short_name: string;
+  code: string;
+  category: string;
+  format_label: string;
+  tagline: string;
+  description: string;
+  registration_mode: RegistrationMode;
+  fee_rupees: string;
+  capacity: string;
+  min_team_size: string;
+  max_team_size: string;
+  allow_cross_college: boolean;
+  requires_submission_link: boolean;
+  submission_link_label: string;
+  is_published: boolean;
+  is_registration_open: boolean;
+  day: FestivalDay;
+  start_at: string;
+  end_at: string;
+  time_slot_label: string;
+  venue: string;
+  is_schedule_published: boolean;
+  coordinatorsText: string;
+  assigned_coordinator_ids: number[];
+  content_sections: EventContentSection[];
+  eligibility: string;
+  prize_pool: string;
+  rules: string[];
+  judging_criteria: JudgingCriterion[];
+  display_order: string;
+  disc_motif: DiscMotif;
+  disc_bg_primary: string;
+  disc_bg_secondary: string;
+  disc_accent: string;
+  disc_title_color: string;
+  disc_rim_text_color: string;
+  disc_title_font: TitleFont;
+  disc_title_top: string;
+  disc_title_main: string;
+  disc_title_sub: string;
+  rim_credits: string;
+  disc_image_url: string;
+  existing_disc_image_resolved: string | null;
+}
+
+const EMPTY_DRAFT: EventDraft = {
+  id: null,
+  official_name: '',
+  short_name: '',
+  code: 'EV',
+  category: 'Competition',
+  format_label: '',
+  tagline: '',
+  description: '',
+  registration_mode: 'TEAM',
+  fee_rupees: '200',
+  capacity: '',
+  min_team_size: '',
+  max_team_size: '',
+  allow_cross_college: true,
+  requires_submission_link: false,
+  submission_link_label: '',
+  is_published: true,
+  is_registration_open: true,
+  day: 'DAY_1',
+  start_at: '',
+  end_at: '',
+  time_slot_label: '',
+  venue: '',
+  is_schedule_published: true,
+  coordinatorsText: '',
+  assigned_coordinator_ids: [],
+  content_sections: [
+    {
+      id: 'sec-overview-1',
+      type: 'overview',
+      heading: 'Event Overview & Brief',
+      body: '',
+      items: [],
+      criteria: [],
+    },
+    {
+      id: 'sec-rules-2',
+      type: 'rules',
+      heading: 'Rules & Regulations',
+      body: '',
+      items: [''],
+      criteria: [],
+    },
+  ],
+  eligibility: '',
+  prize_pool: '',
+  rules: [''],
+  judging_criteria: [{ label: 'Creativity & Execution', weight: '50%' }],
+  display_order: '0',
+  disc_motif: 'cinewars',
+  disc_bg_primary: '#160D0E',
+  disc_bg_secondary: '#C83B28',
+  disc_accent: '#E9C68D',
+  disc_title_color: '#F3F2EE',
+  disc_rim_text_color: '#E9C68D',
+  disc_title_font: 'condensed',
+  disc_title_top: 'FILM FEST 2027 · REC',
+  disc_title_main: '',
+  disc_title_sub: '',
+  rim_credits: '',
+  disc_image_url: '',
+  existing_disc_image_resolved: null,
+};
+
+const CONTENT_SECTION_TYPES: {
+  type: EventContentSectionType;
+  label: string;
+  defaultHeading: string;
+}[] = [
+  { type: 'overview', label: 'Event Overview / Brief', defaultHeading: 'Event Overview & Brief' },
+  { type: 'format', label: 'Event Format', defaultHeading: 'Event Format' },
+  { type: 'rounds', label: 'Event Rounds / Stages', defaultHeading: 'Rounds & Stages' },
+  { type: 'rules', label: 'Rules & Regulations', defaultHeading: 'Rules & Regulations' },
+  { type: 'criteria', label: 'Judging Criteria / Scoring', defaultHeading: 'Judging Criteria' },
+  { type: 'submission', label: 'Submission Requirements', defaultHeading: 'Submission Requirements' },
+  { type: 'eligibility', label: 'Eligibility Requirements', defaultHeading: 'Eligibility Requirements' },
+  { type: 'prizes', label: 'Prizes & Recognition', defaultHeading: 'Prizes & Recognition' },
+  { type: 'additional', label: 'Additional Information', defaultHeading: 'Additional Information' },
+];
+
+function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
+  if (ev.content_sections && ev.content_sections.length > 0) {
+    return ev.content_sections.map((s, idx) => ({
+      id: s.id || `sec-${idx + 1}`,
+      type: s.type,
+      heading: s.heading || 'Section',
+      body: s.body || '',
+      items: Array.isArray(s.items) ? s.items : [],
+      criteria: Array.isArray(s.criteria) ? s.criteria : [],
+    }));
+  }
+  const sections: EventContentSection[] = [];
+  if (ev.description) {
+    sections.push({
+      id: 'sec-overview-legacy',
+      type: 'overview',
+      heading: 'Event Brief',
+      body: ev.description,
+      items: [],
+      criteria: [],
+    });
+  }
+  if (ev.eligibility) {
+    sections.push({
+      id: 'sec-eligibility-legacy',
+      type: 'eligibility',
+      heading: 'Eligibility',
+      body: ev.eligibility,
+      items: [],
+      criteria: [],
+    });
+  }
+  if (ev.rules && ev.rules.length > 0) {
+    sections.push({
+      id: 'sec-rules-legacy',
+      type: 'rules',
+      heading: 'Rules & Regulations',
+      body: '',
+      items: ev.rules,
+      criteria: [],
+    });
+  }
+  if (ev.judging_criteria && ev.judging_criteria.length > 0) {
+    sections.push({
+      id: 'sec-criteria-legacy',
+      type: 'criteria',
+      heading: 'Judging Criteria',
+      body: '',
+      items: [],
+      criteria: ev.judging_criteria,
+    });
+  }
+  if (ev.prize_pool) {
+    sections.push({
+      id: 'sec-prizes-legacy',
+      type: 'prizes',
+      heading: 'Prizes & Recognition',
+      body: ev.prize_pool,
+      items: [],
+      criteria: [],
+    });
+  }
+  return sections;
+}
+
+function eventToDraft(ev: FestivalEvent): EventDraft {
+  return {
+    id: ev.id,
+    official_name: ev.official_name,
+    short_name: ev.short_name,
+    code: ev.code,
+    category: ev.category,
+    format_label: ev.format_label,
+    tagline: ev.tagline,
+    description: ev.description,
+    registration_mode: ev.registration_mode,
+    fee_rupees: String(ev.fee_rupees),
+    capacity: ev.capacity !== null ? String(ev.capacity) : '',
+    min_team_size: ev.min_team_size !== null ? String(ev.min_team_size) : '',
+    max_team_size: ev.max_team_size !== null ? String(ev.max_team_size) : '',
+    allow_cross_college: ev.allow_cross_college,
+    requires_submission_link: ev.requires_submission_link,
+    submission_link_label: ev.submission_link_label,
+    is_published: ev.is_published,
+    is_registration_open: ev.is_registration_open,
+    day: ev.day,
+    start_at: ev.start_at ? ev.start_at.slice(0, 5) : '',
+    end_at: ev.end_at ? ev.end_at.slice(0, 5) : '',
+    time_slot_label: ev.time_slot_label,
+    venue: ev.venue,
+    is_schedule_published: ev.is_schedule_published,
+    coordinatorsText: (ev.coordinators || []).join(', '),
+    assigned_coordinator_ids: ev.assigned_coordinator_ids || [],
+    content_sections: buildInitialSections(ev),
+    eligibility: ev.eligibility,
+    prize_pool: ev.prize_pool,
+    rules: ev.rules && ev.rules.length > 0 ? ev.rules : [''],
+    judging_criteria:
+      ev.judging_criteria && ev.judging_criteria.length > 0 ? ev.judging_criteria : [],
+    display_order: String(ev.display_order),
+    disc_motif: ev.disc_motif,
+    disc_bg_primary: ev.disc_bg_primary,
+    disc_bg_secondary: ev.disc_bg_secondary,
+    disc_accent: ev.disc_accent,
+    disc_title_color: ev.disc_title_color,
+    disc_rim_text_color: ev.disc_rim_text_color,
+    disc_title_font: ev.disc_title_font,
+    disc_title_top: ev.disc_title_top,
+    disc_title_main: ev.disc_title_main,
+    disc_title_sub: ev.disc_title_sub,
+    rim_credits: ev.rim_credits,
+    disc_image_url: ev.disc_image_url || '',
+    existing_disc_image_resolved: ev.disc_image_resolved,
+  };
+}
+
+export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
+  currentUser,
+  initialTab = 'events',
+  onAuthChange,
+  onEventsMutated,
+  onClose,
+}) => {
+  const [adminEvents, setAdminEvents] = useState<FestivalEvent[]>([]);
+  const [loadingList, setLoadingList] = useState(false);
+  const [draft, setDraft] = useState<EventDraft>(EMPTY_DRAFT);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  const [clearDiscImage, setClearDiscImage] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<FestivalEvent | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<'events' | OperationsTab>(initialTab);
+  const [availableCoordinators, setAvailableCoordinators] = useState<EventCoordinatorSummary[]>([]);
+  const [coordSearch, setCoordSearch] = useState('');
+  const [newSectionType, setNewSectionType] = useState<EventContentSectionType>('rounds');
+  const [showDossierPreview, setShowDossierPreview] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const loadAdminList = async () => {
+    setLoadingList(true);
+    try {
+      const list = await fetchAdminEvents();
+      setAdminEvents(list);
+      if (list.length > 0 && draft.id === null) {
+        setDraft(eventToDraft(list[0]));
+      }
+    } catch (err) {
+      setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Failed to load events.' });
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser?.is_operations_staff) {
+      if (currentUser.is_event_admin) {
+        loadAdminList();
+        fetchAdminCoordinators()
+          .then((list) => setAvailableCoordinators(list))
+          .catch(() => setAvailableCoordinators([]));
+      } else {
+        setActiveTab(initialTab === 'events' ? 'bookings' : initialTab);
+        fetchPublicEvents()
+          .then((list) => setAdminEvents(list))
+          .catch(() => setAdminEvents([]));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, currentUser?.is_operations_staff, currentUser?.is_event_admin, initialTab]);
+
+  useEffect(() => {
+    return () => {
+      if (previewBlobUrl) URL.revokeObjectURL(previewBlobUrl);
+    };
+  }, [previewBlobUrl]);
+
+  const handleLogout = async () => {
+    await logoutUser();
+    onAuthChange(null);
+    setAdminEvents([]);
+    onClose();
+  };
+
+  const handleSelectFile = (file: File | null) => {
+    if (previewBlobUrl) URL.revokeObjectURL(previewBlobUrl);
+    if (file) {
+      setSelectedFile(file);
+      setPreviewBlobUrl(URL.createObjectURL(file));
+      setClearDiscImage(false);
+    } else {
+      setSelectedFile(null);
+      setPreviewBlobUrl(null);
+    }
+  };
+
+  const startNewEvent = () => {
+    handleSelectFile(null);
+    setClearDiscImage(false);
+    setFeedback(null);
+    setDraft({
+      ...EMPTY_DRAFT,
+      display_order: String(adminEvents.length + 1),
+    });
+  };
+
+  const selectExisting = (ev: FestivalEvent) => {
+    handleSelectFile(null);
+    setClearDiscImage(false);
+    setFeedback(null);
+    setDraft(eventToDraft(ev));
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+
+    try {
+      const fd = new FormData();
+      fd.append('official_name', draft.official_name.trim());
+      fd.append('short_name', (draft.short_name || draft.official_name).trim());
+      fd.append('code', (draft.code || 'EV').trim().toUpperCase().slice(0, 8));
+      fd.append('category', draft.category.trim());
+      fd.append('format_label', draft.format_label.trim());
+      fd.append('tagline', draft.tagline.trim());
+      fd.append('description', draft.description.trim());
+      fd.append('registration_mode', draft.registration_mode);
+      fd.append('fee_rupees', String(Math.max(0, Number(draft.fee_rupees || 0))));
+      if (draft.capacity.trim()) fd.append('capacity', draft.capacity.trim());
+      else fd.append('capacity', '');
+      if (draft.registration_mode === 'TEAM') {
+        fd.append('min_team_size', draft.min_team_size.trim());
+        fd.append('max_team_size', draft.max_team_size.trim());
+      }
+      fd.append('allow_cross_college', String(draft.allow_cross_college));
+      fd.append('requires_submission_link', String(draft.requires_submission_link));
+      fd.append('submission_link_label', draft.submission_link_label.trim());
+      fd.append('is_published', String(draft.is_published));
+      fd.append('is_registration_open', String(draft.is_registration_open));
+      fd.append('day', draft.day);
+      if (draft.start_at) fd.append('start_at', draft.start_at);
+      if (draft.end_at) fd.append('end_at', draft.end_at);
+      fd.append('time_slot_label', draft.time_slot_label.trim());
+      fd.append('venue', draft.venue.trim());
+      fd.append('is_schedule_published', String(draft.is_schedule_published));
+
+      const selectedCoords = availableCoordinators.filter((c) =>
+        draft.assigned_coordinator_ids.includes(c.id)
+      );
+      const coordNames =
+        selectedCoords.length > 0
+          ? selectedCoords.map((c) => c.full_name || c.email)
+          : draft.coordinatorsText
+              .split(',')
+              .map((c) => c.trim())
+              .filter(Boolean);
+
+      const cleanedSections = draft.content_sections
+        .filter((s) => s.heading.trim().length > 0)
+        .map((s, idx) => ({
+          id: s.id || `sec-${idx + 1}`,
+          type: s.type,
+          heading: s.heading.trim(),
+          body: s.body.trim(),
+          items: s.items.map((item) => item.trim()).filter(Boolean),
+          criteria: s.criteria
+            .filter((c) => c.label.trim().length > 0)
+            .map((c) => ({ label: c.label.trim(), weight: c.weight.trim() })),
+        }));
+
+      const overviewSec = cleanedSections.find((s) => s.type === 'overview');
+      const rulesSec = cleanedSections.find((s) => s.type === 'rules');
+      const eligibilitySec = cleanedSections.find((s) => s.type === 'eligibility');
+      const criteriaSec = cleanedSections.find((s) => s.type === 'criteria');
+      const prizesSec = cleanedSections.find((s) => s.type === 'prizes');
+
+      fd.set('description', (overviewSec?.body || draft.description).trim());
+      fd.append('coordinators', JSON.stringify(coordNames));
+      if (currentUser?.is_super_or_tech_admin) {
+        fd.append('assigned_coordinator_ids', JSON.stringify(draft.assigned_coordinator_ids));
+      }
+      fd.append('content_sections', JSON.stringify(cleanedSections));
+      fd.append('eligibility', (eligibilitySec?.body || draft.eligibility).trim());
+      fd.append('prize_pool', (prizesSec?.body || draft.prize_pool).trim());
+      fd.append(
+        'rules',
+        JSON.stringify(
+          rulesSec && rulesSec.items.length > 0
+            ? rulesSec.items
+            : draft.rules.map((r) => r.trim()).filter(Boolean)
+        )
+      );
+      fd.append(
+        'judging_criteria',
+        JSON.stringify(
+          criteriaSec && criteriaSec.criteria.length > 0
+            ? criteriaSec.criteria
+            : draft.judging_criteria.filter((c) => c.label.trim())
+        )
+      );
+      fd.append('display_order', String(Math.max(0, Number(draft.display_order || 0))));
+
+      fd.append('disc_motif', draft.disc_motif);
+      fd.append('disc_bg_primary', draft.disc_bg_primary);
+      fd.append('disc_bg_secondary', draft.disc_bg_secondary);
+      fd.append('disc_accent', draft.disc_accent);
+      fd.append('disc_title_color', draft.disc_title_color);
+      fd.append('disc_rim_text_color', draft.disc_rim_text_color);
+      fd.append('disc_title_font', draft.disc_title_font);
+      fd.append('disc_title_top', draft.disc_title_top.trim());
+      fd.append('disc_title_main', (draft.disc_title_main || draft.official_name.toUpperCase()).trim());
+      fd.append('disc_title_sub', draft.disc_title_sub.trim());
+      fd.append('rim_credits', draft.rim_credits.trim());
+      fd.append('disc_image_url', draft.disc_image_url.trim());
+
+      if (selectedFile) {
+        fd.append('disc_image', selectedFile);
+      } else if (clearDiscImage) {
+        fd.append('clear_disc_image', 'true');
+      }
+
+      const saved = draft.id
+        ? await updateAdminEvent(draft.id, fd)
+        : await createAdminEvent(fd);
+
+      handleSelectFile(null);
+      setClearDiscImage(false);
+      await loadAdminList();
+      await onEventsMutated();
+      setDraft(eventToDraft(saved));
+      setFeedback({
+        type: 'ok',
+        msg: `Saved "${saved.official_name}" to PostgreSQL.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof Error ? err.message : 'Could not save event.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRequest = (ev: FestivalEvent) => {
+    setDeleteError('');
+    setDeleteTarget(ev);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      await deleteAdminEvent(deleteTarget.id);
+      const deletedId = deleteTarget.id;
+      const deletedName = deleteTarget.official_name;
+      setDeleteTarget(null);
+      await loadAdminList();
+      await onEventsMutated();
+      if (draft.id === deletedId) startNewEvent();
+      setFeedback({ type: 'ok', msg: `Deleted "${deletedName}".` });
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Delete failed.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Live preview FestivalEvent object for BluRayDisc
+  const previewEvent: FestivalEvent = {
+    id: draft.id ?? 0,
+    slug: 'preview',
+    official_name: draft.official_name || 'NEW EVENT',
+    short_name: draft.short_name || draft.official_name || 'NEW EVENT',
+    code: draft.code || 'EV',
+    category: draft.category || 'Official Event',
+    edition: 'Jan 2027 · REC',
+    format_label: draft.format_label,
+    tagline: draft.tagline,
+    description: draft.description,
+    registration_mode: draft.registration_mode,
+    fee_paise: Math.max(0, Number(draft.fee_rupees || 0)) * 100,
+    fee_rupees: Math.max(0, Number(draft.fee_rupees || 0)),
+    currency: 'INR',
+    capacity: draft.capacity ? Number(draft.capacity) : null,
+    min_team_size: draft.min_team_size ? Number(draft.min_team_size) : null,
+    max_team_size: draft.max_team_size ? Number(draft.max_team_size) : null,
+    team_label:
+      draft.registration_mode === 'INDIVIDUAL' ? 'Individual Entry' : 'Team Entry',
+    allow_cross_college: draft.allow_cross_college,
+    requires_submission_link: draft.requires_submission_link,
+    submission_link_label: draft.submission_link_label,
+    submission_link_placeholder: '',
+    registration_opens_at: null,
+    registration_closes_at: null,
+    is_published: draft.is_published,
+    is_registration_open: draft.is_registration_open,
+    day: draft.day,
+    day_label: draft.day,
+    start_at: draft.start_at || null,
+    end_at: draft.end_at || null,
+    time_slot_label: draft.time_slot_label,
+    venue: draft.venue,
+    is_schedule_published: draft.is_schedule_published,
+    schedule_display: '',
+    coordinators: draft.assigned_coordinator_ids.length
+      ? availableCoordinators
+          .filter((c) => draft.assigned_coordinator_ids.includes(c.id))
+          .map((c) => c.full_name || c.email)
+      : [],
+    content_sections: draft.content_sections,
+    eligibility: draft.eligibility,
+    rules: draft.rules,
+    judging_criteria: draft.judging_criteria,
+    pull_quotes: [],
+    prize_pool: draft.prize_pool,
+    display_order: Number(draft.display_order || 0),
+    disc_image_resolved: clearDiscImage
+      ? null
+      : previewBlobUrl || draft.disc_image_url || draft.existing_disc_image_resolved,
+    disc_motif: draft.disc_motif,
+    disc_bg_primary: draft.disc_bg_primary,
+    disc_bg_secondary: draft.disc_bg_secondary,
+    disc_accent: draft.disc_accent,
+    disc_title_color: draft.disc_title_color,
+    disc_rim_text_color: draft.disc_rim_text_color,
+    disc_title_font: draft.disc_title_font,
+    disc_title_top: draft.disc_title_top,
+    disc_title_main: draft.disc_title_main || (draft.official_name || 'NEW EVENT').toUpperCase(),
+    disc_title_sub: draft.disc_title_sub,
+    rim_credits: draft.rim_credits,
+    rim_footer: 'FILM CLUB REC · JAN 22–23, 2027',
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 overflow-y-auto bg-[#F3F2EE] text-[#111111] swiss-scroll pt-10 md:pt-16 pb-24 px-4 sm:px-8">
+      <div className="mx-auto max-w-7xl">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#111111] pb-4">
+          <div>
+            <p className="font-eyebrow text-[#891A20]">
+              FILM FEST 2027 · ORGANIZER CONTROL
+            </p>
+            <h2 className="font-serif-display text-[34px] sm:text-[42px] uppercase leading-none">
+              ADMIN EVENT STUDIO
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {currentUser?.is_operations_staff && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 border border-[#111111]/40 px-3 py-1.5 text-[11.5px] font-medium hover:border-[#111111] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out ({currentUser.email})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 border border-[#111111] px-3 py-1.5 text-[11.5px] font-medium hover:bg-[#111111] hover:text-[#F3F2EE] transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Back to Stage</span>
+            </button>
+          </div>
+        </div>
+
+        {currentUser?.is_operations_staff && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-[#111111]/25 pb-3">
+            {currentUser.is_event_admin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('events')}
+                className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                  activeTab === 'events'
+                    ? 'bg-[#111111] text-[#F3F2EE]'
+                    : 'border border-[#111111]/30 hover:border-[#111111]'
+                }`}
+              >
+                Event Studio
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveTab('bookings')}
+              className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                activeTab === 'bookings'
+                  ? 'bg-[#111111] text-[#F3F2EE]'
+                  : 'border border-[#111111]/30 hover:border-[#111111]'
+              }`}
+            >
+              Bookings, Refunds & CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('finance')}
+              className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                activeTab === 'finance'
+                  ? 'bg-[#111111] text-[#F3F2EE]'
+                  : 'border border-[#111111]/30 hover:border-[#111111]'
+              }`}
+            >
+              Finance & Reconcile
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('outbox')}
+              className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                activeTab === 'outbox'
+                  ? 'bg-[#111111] text-[#F3F2EE]'
+                  : 'border border-[#111111]/30 hover:border-[#111111]'
+              }`}
+            >
+              Outbox & Audit
+            </button>
+            {currentUser.is_super_or_tech_admin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('roles')}
+                className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                  activeTab === 'roles'
+                    ? 'bg-[#891A20] text-[#F3F2EE]'
+                    : 'border border-[#111111]/30 hover:border-[#111111]'
+                }`}
+              >
+                Roles & Access
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Role Gate */}
+        {!currentUser?.is_operations_staff ? (
+          <div className="mx-auto mt-14 max-w-md border border-[#111111] bg-white/70 p-6 sm:p-8 text-center space-y-4">
+            <p className="font-eyebrow text-[#891A20]">ACCESS RESTRICTED</p>
+            <h3 className="font-serif-display text-[28px] uppercase leading-none">
+              ORGANIZER PERMISSIONS REQUIRED
+            </h3>
+            <p className="text-[13px] text-[#111111]/75">
+              Use the common Sign In option from the main stage with an authorized organizer,
+              finance, or technical administrator account.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="bg-[#111111] px-5 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+            >
+              Return to Stage
+            </button>
+          </div>
+        ) : activeTab !== 'events' ? (
+          <AdminOperationsPanel
+            tab={activeTab}
+            currentUser={currentUser}
+            events={adminEvents}
+          />
+        ) : (
+          <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Left Sidebar: Dynamic Database Events */}
+            <div className="lg:col-span-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-eyebrow text-[#111111]/70">
+                  DATABASE EVENTS ({adminEvents.length})
+                </span>
+                {currentUser?.is_super_or_tech_admin && (
+                  <button
+                    type="button"
+                    onClick={startNewEvent}
+                    className="inline-flex items-center gap-1 bg-[#111111] px-2.5 py-1.5 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] transition-colors cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>New Event</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="border border-[#111111]/40 divide-y divide-[#111111]/20 bg-white/50 max-h-[640px] overflow-y-auto swiss-scroll">
+                {loadingList ? (
+                  <p className="p-4 text-[12.5px] text-[#111111]/60">Loading PostgreSQL records...</p>
+                ) : adminEvents.length === 0 ? (
+                  <p className="p-4 text-[12.5px] text-[#111111]/65">
+                    No events created yet. Use the form to create your first festival Blu-ray disc.
+                  </p>
+                ) : (
+                  adminEvents.map((ev) => {
+                    const selected = draft.id === ev.id;
+                    return (
+                      <div
+                        key={ev.id}
+                        className={`flex items-center justify-between gap-2 p-3 transition-colors ${
+                          selected ? 'bg-[#111111] text-[#F3F2EE]' : 'hover:bg-[#111111]/5'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => selectExisting(ev)}
+                          className="flex-1 text-left cursor-pointer min-w-0"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[10px] opacity-65">#{ev.display_order}</span>
+                            <span className="font-medium text-[13px] truncate">
+                              {ev.official_name}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] opacity-75">
+                            <span>{ev.registration_mode}</span>
+                            <span>· ₹{ev.fee_rupees}</span>
+                            <span>· {ev.capacity ? `${ev.capacity} seats` : 'No cap'}</span>
+                            <span>· {ev.is_published ? 'PUBLISHED' : 'DRAFT'}</span>
+                          </div>
+                        </button>
+                        {currentUser?.is_super_or_tech_admin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRequest(ev)}
+                            title="Delete event"
+                            className={`p-1.5 cursor-pointer ${
+                              selected ? 'text-[#F3F2EE]/75 hover:text-white' : 'text-[#111111]/45 hover:text-[#891A20]'
+                            }`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Right Main Form + Live 3D Blu-ray Disc Preview */}
+            <form onSubmit={handleSave} className="lg:col-span-8 space-y-8 border border-[#111111] bg-white/60 p-5 sm:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#111111]/30 pb-4">
+                <div>
+                  <p className="font-eyebrow text-[#891A20]">
+                    {draft.id ? `EDITING EVENT #${draft.id}` : 'CREATE NEW DYNAMIC EVENT'}
+                  </p>
+                  <h3 className="font-serif-display text-[28px] uppercase">
+                    {draft.official_name || 'Untitled Event'}
+                  </h3>
+                </div>
+                {feedback && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-medium ${
+                      feedback.type === 'ok'
+                        ? 'bg-[#111111] text-[#F3F2EE]'
+                        : 'bg-[#891A20] text-[#F3F2EE]'
+                    }`}
+                  >
+                    {feedback.type === 'ok' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                    {feedback.msg}
+                  </span>
+                )}
+              </div>
+
+              {/* LIVE BLU-RAY DISC PREVIEW & IMAGE UPLOADER */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center border border-[#111111]/25 bg-[#F3F2EE] p-4">
+                <div className="md:col-span-5 flex justify-center py-2" style={{ perspective: '900px' }}>
+                  <div style={{ transform: 'rotateX(16deg) rotateY(-18deg) rotateZ(-8deg)' }}>
+                    <BluRayDisc
+                      event={previewEvent}
+                      isActive={true}
+                      isFlipped={false}
+                      isHovered={false}
+                      previewImageUrl={previewBlobUrl}
+                      sizePx={220}
+                    />
+                  </div>
+                </div>
+
+                <div className="md:col-span-7 space-y-3">
+                  <p className="font-eyebrow text-[#111111] flex items-center gap-1.5">
+                    <ImageIcon className="h-3.5 w-3.5 text-[#891A20]" />
+                    <span>BLU-RAY DISC IMAGE & ARTWORK</span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => handleSelectFile(e.target.files?.[0] || null)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 bg-[#111111] px-3 py-1.5 text-[11.5px] font-medium text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{selectedFile ? selectedFile.name : 'Upload Disc Image'}</span>
+                    </button>
+                    {(selectedFile || previewEvent.disc_image_resolved) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectFile(null);
+                          setClearDiscImage(true);
+                          setDraft({ ...draft, disc_image_url: '' });
+                        }}
+                        className="border border-[#111111]/40 px-2.5 py-1.5 text-[11px] hover:border-[#111111] cursor-pointer"
+                      >
+                        Clear Image
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-eyebrow text-[#111111]/65 mb-1">FALLBACK MOTIF</label>
+                      <select
+                        value={draft.disc_motif}
+                        onChange={(e) => setDraft({ ...draft, disc_motif: e.target.value as DiscMotif })}
+                        className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
+                      >
+                        <option value="cinewars">Crimson Darkroom</option>
+                        <option value="nalaiya">Ochre Spotlight</option>
+                        <option value="script">Slate Blueprint</option>
+                        <option value="lens">Anamorphic Triptych</option>
+                        <option value="maven">Cobalt Archive</option>
+                        <option value="spoof">Vermilion Stage</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-eyebrow text-[#111111]/65 mb-1">TITLE FONT</label>
+                      <select
+                        value={draft.disc_title_font}
+                        onChange={(e) => setDraft({ ...draft, disc_title_font: e.target.value as TitleFont })}
+                        className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
+                      >
+                        <option value="condensed">Bebas Condensed</option>
+                        <option value="bodoni">Bodoni Editorial</option>
+                        <option value="syne">Syne Display</option>
+                        <option value="serif">Instrument Serif</option>
+                        <option value="grotesque">Swiss Sans</option>
+                        <option value="stencil">Stage Stencil</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-eyebrow text-[#111111]/65 mb-1">DISC MAIN TITLE</label>
+                      <input
+                        type="text"
+                        value={draft.disc_title_main}
+                        onChange={(e) => setDraft({ ...draft, disc_title_main: e.target.value })}
+                        placeholder="Auto from Official Name"
+                        className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-eyebrow text-[#111111]/65 mb-1">DISC SUBTITLE</label>
+                      <input
+                        type="text"
+                        value={draft.disc_title_sub}
+                        onChange={(e) => setDraft({ ...draft, disc_title_sub: e.target.value })}
+                        placeholder="Optional 2nd line"
+                        className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* CORE IDENTITY */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">OFFICIAL EVENT NAME *</label>
+                  <input
+                    type="text"
+                    required
+                    value={draft.official_name}
+                    onChange={(e) => setDraft({ ...draft, official_name: e.target.value })}
+                    placeholder="e.g., Screening / The Marquee"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">CODE & ORDER</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={draft.code}
+                      onChange={(e) => setDraft({ ...draft, code: e.target.value })}
+                      placeholder="TM"
+                      className="w-full border border-[#111111]/40 bg-white px-2.5 py-2 font-mono text-[12px]"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={draft.display_order}
+                      onChange={(e) => setDraft({ ...draft, display_order: e.target.value })}
+                      className="w-full border border-[#111111]/40 bg-white px-2.5 py-2 font-mono text-[12px]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">CATEGORY</label>
+                  <input
+                    type="text"
+                    value={draft.category}
+                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">FORMAT</label>
+                  <input
+                    type="text"
+                    value={draft.format_label}
+                    onChange={(e) => setDraft({ ...draft, format_label: e.target.value })}
+                    placeholder="e.g., 5 Min Cut"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">PRIZE / RECOGNITION</label>
+                  <input
+                    type="text"
+                    value={draft.prize_pool}
+                    onChange={(e) => setDraft({ ...draft, prize_pool: e.target.value })}
+                    placeholder="Optional"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  />
+                </div>
+              </div>
+
+              {/* REGISTRATION MODE, FEE, SEATS, TEAM LIMITS */}
+              <div className="border-t border-[#111111]/20 pt-5 grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">EVENT TYPE *</label>
+                  <select
+                    value={draft.registration_mode}
+                    onChange={(e) =>
+                      setDraft({ ...draft, registration_mode: e.target.value as RegistrationMode })
+                    }
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  >
+                    <option value="TEAM">Team Event</option>
+                    <option value="INDIVIDUAL">Individual Event</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">AMOUNT (₹) *</label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={draft.fee_rupees}
+                    onChange={(e) => setDraft({ ...draft, fee_rupees: e.target.value })}
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">NO. OF SEATS</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={draft.capacity}
+                    onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
+                    placeholder="Unlimited"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">TEAM MIN / MAX</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      disabled={draft.registration_mode === 'INDIVIDUAL'}
+                      value={draft.registration_mode === 'INDIVIDUAL' ? '1' : draft.min_team_size}
+                      onChange={(e) => setDraft({ ...draft, min_team_size: e.target.value })}
+                      placeholder="Min"
+                      className="w-full border border-[#111111]/40 bg-white px-2.5 py-2 text-[12px] disabled:opacity-45"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      disabled={draft.registration_mode === 'INDIVIDUAL'}
+                      value={draft.registration_mode === 'INDIVIDUAL' ? '1' : draft.max_team_size}
+                      onChange={(e) => setDraft({ ...draft, max_team_size: e.target.value })}
+                      placeholder="Max"
+                      className="w-full border border-[#111111]/40 bg-white px-2.5 py-2 text-[12px] disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SCHEDULE & VENUE */}
+              <div className="border-t border-[#111111]/20 pt-5 grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">FESTIVAL DAY</label>
+                  <select
+                    value={draft.day}
+                    onChange={(e) => setDraft({ ...draft, day: e.target.value as FestivalDay })}
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[12.5px]"
+                  >
+                    <option value="DAY_1">Day 01 · Jan 22</option>
+                    <option value="DAY_2">Day 02 · Jan 23</option>
+                    <option value="UNSCHEDULED">Unscheduled</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">TIME SLOT LABEL</label>
+                  <input
+                    type="text"
+                    value={draft.time_slot_label}
+                    onChange={(e) => setDraft({ ...draft, time_slot_label: e.target.value })}
+                    placeholder="11:00 AM — 02:00 PM"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[12.5px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">VENUE</label>
+                  <input
+                    type="text"
+                    value={draft.venue}
+                    onChange={(e) => setDraft({ ...draft, venue: e.target.value })}
+                    placeholder="Indoor Auditorium"
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[12.5px]"
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-[12px] font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.is_schedule_published}
+                      onChange={(e) =>
+                        setDraft({ ...draft, is_schedule_published: e.target.checked })
+                      }
+                    />
+                    <span>Publish Schedule</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* TAGLINE, COORDINATOR ASSIGNMENT & STRUCTURED CONTENT BUILDER */}
+              <div className="border-t border-[#111111]/20 pt-5 space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-eyebrow text-[#111111]/70 mb-1">TAGLINE</label>
+                    <input
+                      type="text"
+                      value={draft.tagline}
+                      onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+                      className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-eyebrow text-[#111111]/70 mb-1">
+                      ASSIGNED EVENT COORDINATORS
+                    </label>
+                    <div className="border border-[#111111]/40 bg-white p-2.5 space-y-2">
+                      {draft.assigned_coordinator_ids.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {draft.assigned_coordinator_ids.map((cid) => {
+                            const coord = availableCoordinators.find((c) => c.id === cid);
+                            const label = coord ? coord.full_name || coord.email : `Coordinator #${cid}`;
+                            return (
+                              <span
+                                key={cid}
+                                className="inline-flex items-center gap-1 bg-[#111111] px-2 py-0.5 text-[11px] text-[#F3F2EE]"
+                              >
+                                <span>{label}</span>
+                                {currentUser?.is_super_or_tech_admin && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDraft({
+                                        ...draft,
+                                        assigned_coordinator_ids: draft.assigned_coordinator_ids.filter(
+                                          (id) => id !== cid
+                                        ),
+                                      })
+                                    }
+                                    className="hover:text-[#E9C68D] cursor-pointer"
+                                    aria-label={`Remove ${label}`}
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-[11.5px] text-[#111111]/55">
+                          No EVENT_COORDINATOR user assigned yet.
+                        </p>
+                      )}
+
+                      {currentUser?.is_super_or_tech_admin ? (
+                        <div className="space-y-1.5 pt-1 border-t border-[#111111]/15">
+                          <div className="relative">
+                            <Search className="h-3.5 w-3.5 text-[#111111]/45 absolute left-2.5 top-2" />
+                            <input
+                              type="text"
+                              value={coordSearch}
+                              onChange={(e) => setCoordSearch(e.target.value)}
+                              placeholder="Search EVENT_COORDINATOR users..."
+                              className="w-full border border-[#111111]/25 bg-[#F9F8F5] pl-8 pr-2.5 py-1 text-[12px]"
+                            />
+                          </div>
+                          <div className="max-h-28 overflow-y-auto divide-y divide-[#111111]/10 border border-[#111111]/20">
+                            {availableCoordinators
+                              .filter((c) => {
+                                const q = coordSearch.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  c.full_name.toLowerCase().includes(q) ||
+                                  c.email.toLowerCase().includes(q)
+                                );
+                              })
+                              .map((coord) => {
+                                const selected = draft.assigned_coordinator_ids.includes(coord.id);
+                                return (
+                                  <button
+                                    key={coord.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setDraft({
+                                        ...draft,
+                                        assigned_coordinator_ids: selected
+                                          ? draft.assigned_coordinator_ids.filter((id) => id !== coord.id)
+                                          : [...draft.assigned_coordinator_ids, coord.id],
+                                      })
+                                    }
+                                    className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left text-[11.5px] cursor-pointer ${
+                                      selected ? 'bg-[#891A20]/10 font-medium' : 'hover:bg-[#111111]/5'
+                                    }`}
+                                  >
+                                    <span>
+                                      {coord.full_name} <span className="text-[#111111]/55">({coord.email})</span>
+                                    </span>
+                                    <span className="font-mono text-[10px] text-[#891A20]">
+                                      {selected ? 'ASSIGNED' : '+ ADD'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            {availableCoordinators.length === 0 && (
+                              <p className="p-2 text-[11px] text-[#111111]/60">
+                                Assign EVENT_COORDINATOR role in Roles & Access first.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[#111111]/55">
+                          Coordinator assignments are managed by Super Admin / Tech Admin.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* STRUCTURED DYNAMIC DOSSIER CONTENT BUILDER */}
+                <div className="border border-[#111111]/35 bg-[#F9F8F5] p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111111]/20 pb-3">
+                    <div>
+                      <p className="font-eyebrow text-[#891A20]">DYNAMIC EVENT CONTENT BUILDER</p>
+                      <p className="text-[12px] text-[#111111]/70">
+                        Compose structured overview, format, rounds, rules, scoring rubric, submission, eligibility, and prize blocks.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDossierPreview(true)}
+                      className="inline-flex items-center gap-1.5 border border-[#111111] px-3 py-1.5 text-[11.5px] font-medium hover:bg-[#111111] hover:text-[#F3F2EE] cursor-pointer"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Preview Dossier</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={newSectionType}
+                      onChange={(e) => setNewSectionType(e.target.value as EventContentSectionType)}
+                      className="border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
+                    >
+                      {CONTENT_SECTION_TYPES.map((st) => (
+                        <option key={st.type} value={st.type}>
+                          {st.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const preset =
+                          CONTENT_SECTION_TYPES.find((t) => t.type === newSectionType) ||
+                          CONTENT_SECTION_TYPES[0];
+                        const nextSec: EventContentSection = {
+                          id: `sec-${newSectionType}-${Date.now()}`,
+                          type: newSectionType,
+                          heading: preset.defaultHeading,
+                          body: '',
+                          items:
+                            newSectionType === 'rules' ||
+                            newSectionType === 'rounds' ||
+                            newSectionType === 'submission'
+                              ? ['']
+                              : [],
+                          criteria:
+                            newSectionType === 'criteria'
+                              ? [{ label: 'Criterion', weight: '25%' }]
+                              : [],
+                        };
+                        setDraft({
+                          ...draft,
+                          content_sections: [...draft.content_sections, nextSec],
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 bg-[#111111] px-3 py-1.5 text-[11.5px] font-medium text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Content Block</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {draft.content_sections.length === 0 ? (
+                      <p className="border border-dashed border-[#111111]/30 p-4 text-center text-[12px] text-[#111111]/60">
+                        No structured sections added yet. Add a content block above to build this event&apos;s dossier.
+                      </p>
+                    ) : (
+                      draft.content_sections.map((section, sIdx) => (
+                        <div
+                          key={section.id}
+                          className="border border-[#111111]/35 bg-white p-3.5 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111111]/15 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] bg-[#EAE8E1] px-2 py-0.5 uppercase">
+                                {String(sIdx + 1).padStart(2, '0')} · {section.type}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={sIdx === 0}
+                                onClick={() => {
+                                  if (sIdx === 0) return;
+                                  const next = [...draft.content_sections];
+                                  [next[sIdx - 1], next[sIdx]] = [next[sIdx], next[sIdx - 1]];
+                                  setDraft({ ...draft, content_sections: next });
+                                }}
+                                className="border border-[#111111]/25 p-1 hover:border-[#111111] disabled:opacity-35 cursor-pointer"
+                                title="Move Up"
+                              >
+                                <ArrowUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sIdx === draft.content_sections.length - 1}
+                                onClick={() => {
+                                  if (sIdx >= draft.content_sections.length - 1) return;
+                                  const next = [...draft.content_sections];
+                                  [next[sIdx + 1], next[sIdx]] = [next[sIdx], next[sIdx + 1]];
+                                  setDraft({ ...draft, content_sections: next });
+                                }}
+                                className="border border-[#111111]/25 p-1 hover:border-[#111111] disabled:opacity-35 cursor-pointer"
+                                title="Move Down"
+                              >
+                                <ArrowDown className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraft({
+                                    ...draft,
+                                    content_sections: draft.content_sections.filter(
+                                      (_, i) => i !== sIdx
+                                    ),
+                                  })
+                                }
+                                className="border border-[#891A20]/35 p-1 text-[#891A20] hover:bg-[#891A20] hover:text-white cursor-pointer"
+                                title="Remove Block"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block font-eyebrow text-[#111111]/65 mb-1">
+                              SECTION HEADING
+                            </label>
+                            <input
+                              type="text"
+                              value={section.heading}
+                              onChange={(e) => {
+                                const next = [...draft.content_sections];
+                                next[sIdx] = { ...section, heading: e.target.value };
+                                setDraft({ ...draft, content_sections: next });
+                              }}
+                              className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12.5px] font-medium"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-eyebrow text-[#111111]/65 mb-1">
+                              NARRATIVE TEXT / BRIEF (OPTIONAL)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={section.body}
+                              onChange={(e) => {
+                                const next = [...draft.content_sections];
+                                next[sIdx] = { ...section, body: e.target.value };
+                                setDraft({ ...draft, content_sections: next });
+                              }}
+                              placeholder="Editorial paragraph or summary..."
+                              className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12.5px]"
+                            />
+                          </div>
+
+                          {/* Bullet Items */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-eyebrow text-[#111111]/65">BULLET POINTS / ENTRIES</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...draft.content_sections];
+                                  next[sIdx] = { ...section, items: [...section.items, ''] };
+                                  setDraft({ ...draft, content_sections: next });
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium hover:text-[#891A20] cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Add Bullet</span>
+                              </button>
+                            </div>
+                            {section.items.map((item, itemIdx) => (
+                              <div key={itemIdx} className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={item}
+                                  onChange={(e) => {
+                                    const next = [...draft.content_sections];
+                                    const nextItems = [...section.items];
+                                    nextItems[itemIdx] = e.target.value;
+                                    next[sIdx] = { ...section, items: nextItems };
+                                    setDraft({ ...draft, content_sections: next });
+                                  }}
+                                  placeholder={`Point ${itemIdx + 1}`}
+                                  className="flex-1 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-1 text-[12px]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [...draft.content_sections];
+                                    next[sIdx] = {
+                                      ...section,
+                                      items: section.items.filter((_, i) => i !== itemIdx),
+                                    };
+                                    setDraft({ ...draft, content_sections: next });
+                                  }}
+                                  className="p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Judging Criteria Rows */}
+                          {(section.type === 'criteria' || section.criteria.length > 0) && (
+                            <div className="space-y-1.5 border-t border-[#111111]/15 pt-2">
+                              <div className="flex items-center justify-between">
+                                <span className="font-eyebrow text-[#891A20]">
+                                  SCORING CRITERIA & WEIGHTAGES (%)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [...draft.content_sections];
+                                    next[sIdx] = {
+                                      ...section,
+                                      criteria: [...section.criteria, { label: '', weight: '25%' }],
+                                    };
+                                    setDraft({ ...draft, content_sections: next });
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium hover:text-[#891A20] cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  <span>Add Criterion</span>
+                                </button>
+                              </div>
+                              {section.criteria.map((c, cIdx) => (
+                                <div key={cIdx} className="grid grid-cols-12 gap-2 items-center">
+                                  <input
+                                    type="text"
+                                    value={c.label}
+                                    onChange={(e) => {
+                                      const next = [...draft.content_sections];
+                                      const nextCrit = [...section.criteria];
+                                      nextCrit[cIdx] = { ...c, label: e.target.value };
+                                      next[sIdx] = { ...section, criteria: nextCrit };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    placeholder="Criterion name"
+                                    className="col-span-7 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-1 text-[12px]"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={c.weight}
+                                    onChange={(e) => {
+                                      const next = [...draft.content_sections];
+                                      const nextCrit = [...section.criteria];
+                                      nextCrit[cIdx] = { ...c, weight: e.target.value };
+                                      next[sIdx] = { ...section, criteria: nextCrit };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    placeholder="e.g., 40%"
+                                    className="col-span-4 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-1 font-mono text-[12px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...draft.content_sections];
+                                      next[sIdx] = {
+                                        ...section,
+                                        criteria: section.criteria.filter((_, i) => i !== cIdx),
+                                      };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    className="col-span-1 p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* VISIBILITY & SUBMIT */}
+              <div className="border-t border-[#111111]/25 pt-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-5 text-[12.5px] font-medium">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.is_published}
+                      onChange={(e) => setDraft({ ...draft, is_published: e.target.checked })}
+                    />
+                    <span>Published on Carousel</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.is_registration_open}
+                      onChange={(e) =>
+                        setDraft({ ...draft, is_registration_open: e.target.checked })
+                      }
+                    />
+                    <span>Registrations Open</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.allow_cross_college}
+                      onChange={(e) =>
+                        setDraft({ ...draft, allow_cross_college: e.target.checked })
+                      }
+                    />
+                    <span>Cross-College Allowed</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-[#111111] px-6 py-3 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Saving to PostgreSQL...' : draft.id ? 'Update Event' : 'Create Event'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Event Permanently?"
+        description={
+          deleteTarget
+            ? `Deleting "${deleteTarget.official_name}" removes it from the public carousel and database. Events with existing bookings cannot be deleted.`
+            : ''
+        }
+        confirmLabel="Delete Event"
+        variant="danger"
+        loading={deleting}
+        error={deleteError}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteError('');
+          }
+        }}
+      />
+
+      {showDossierPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/70 px-4 py-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Event Dossier Preview"
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto border border-[#111111] bg-[#F3F2EE] p-6 sm:p-8 text-[#111111] swiss-scroll">
+            <div className="flex items-start justify-between gap-4 border-b border-[#111111] pb-4">
+              <div>
+                <p className="font-eyebrow text-[#891A20]">DOSSIER PREVIEW · {previewEvent.category}</p>
+                <h3 className="font-serif-display text-[34px] uppercase leading-none mt-1">
+                  {previewEvent.official_name}
+                </h3>
+                <p className="mt-2 text-[12px] text-[#111111]/70">
+                  Coordinators:{' '}
+                  {previewEvent.coordinators.length ? previewEvent.coordinators.join(' · ') : 'Unassigned'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDossierPreview(false)}
+                className="border border-[#111111] px-3 py-1.5 text-[11.5px] font-medium hover:bg-[#111111] hover:text-[#F3F2EE] cursor-pointer"
+              >
+                Close Preview
+              </button>
+            </div>
+
+            <div className="mt-6 space-y-6">
+              {draft.content_sections.map((section, idx) => (
+                <div key={section.id} className="border-b border-[#111111]/20 pb-5 space-y-2.5">
+                  <p className="font-eyebrow text-[#891A20]">
+                    {String(idx + 1).padStart(2, '0')} / {section.heading}
+                  </p>
+                  {section.body && (
+                    <p className="text-[14px] leading-relaxed text-[#111111]/90 whitespace-pre-line">
+                      {section.body}
+                    </p>
+                  )}
+                  {section.items.filter(Boolean).length > 0 && (
+                    <ol className="divide-y divide-[#111111]/15 border-y border-[#111111]/30">
+                      {section.items.filter(Boolean).map((item, iIdx) => (
+                        <li key={iIdx} className="flex items-start gap-3 py-2 text-[13px]">
+                          <span className="font-mono text-[11px] text-[#891A20]">
+                            {String(iIdx + 1).padStart(2, '0')}
+                          </span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {section.criteria.filter((c) => c.label.trim()).length > 0 && (
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
+                      {section.criteria
+                        .filter((c) => c.label.trim())
+                        .map((c, cIdx) => (
+                          <div key={cIdx} className="border border-[#111111]/30 p-3 flex justify-between">
+                            <span className="text-[12px] font-medium">{c.label}</span>
+                            <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

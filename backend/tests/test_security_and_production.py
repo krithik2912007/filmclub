@@ -1,0 +1,154 @@
+from concurrent.futures import ThreadPoolExecutor
+import importlib
+import os
+from unittest.mock import patch
+
+import pytest
+from django.db import connections
+from rest_framework.test import APIClient
+
+from apps.accounts.models import User
+from apps.bookings.models import Booking
+from apps.events.models import Event
+
+
+@pytest.mark.django_db
+def test_csrf_endpoint_provides_json_token_for_split_origin_clients():
+    client = APIClient()
+    resp = client.get('/api/auth/csrf/')
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body.get('csrfToken')
+    assert len(body['csrfToken']) >= 32
+    assert 'csrftoken' in resp.cookies
+
+
+@pytest.mark.django_db
+def test_all_protected_endpoints_reject_unauthenticated_requests():
+    anon = APIClient()
+    protected_gets = [
+        '/api/bookings/mine/',
+        '/api/checkin/stats/',
+        '/api/admin/events/',
+        '/api/admin/bookings/',
+        '/api/admin/bookings/export.csv',
+        '/api/admin/finance/summary/',
+        '/api/admin/users/',
+        '/api/admin/outbox/',
+        '/api/admin/audit-logs/',
+    ]
+    for path in protected_gets:
+        resp = anon.get(path)
+        assert resp.status_code in {401, 403}, f'{path} returned {resp.status_code}'
+
+    protected_posts = [
+        ('/api/bookings/', {'event_slug': 'x', 'members': []}),
+        ('/api/payments/orders/', {'booking_id': '00000000-0000-0000-0000-000000000000'}),
+        ('/api/payments/verify/', {'razorpay_order_id': 'x', 'razorpay_payment_id': 'y', 'razorpay_signature': 'z'}),
+        ('/api/payments/free-confirm/', {'booking_id': '00000000-0000-0000-0000-000000000000'}),
+        ('/api/checkin/lookup/', {'ticket_code': 'FF27-TKT-000000'}),
+        ('/api/checkin/admit/', {'ticket_code': 'FF27-TKT-000000'}),
+        ('/api/admin/payments/reconcile/', {}),
+        ('/api/admin/outbox/flush/', {}),
+    ]
+    for path, payload in protected_posts:
+        resp = anon.post(path, payload, format='json')
+        assert resp.status_code in {401, 403}, f'{path} returned {resp.status_code}'
+
+
+@pytest.mark.django_db(transaction=True)
+def test_burst_ten_concurrent_bookings_on_capacity_three_never_oversells():
+    event = Event.objects.create(
+        slug='burst-cap-3',
+        official_name='BURST EVENT',
+        short_name='Burst',
+        code='BR3',
+        category='Load Test',
+        registration_mode=Event.RegistrationMode.INDIVIDUAL,
+        fee_paise=10000,
+        capacity=3,
+        is_published=True,
+        is_registration_open=True,
+    )
+    users = [
+        User.objects.create_user(
+            email=f'burst{i}@rec.edu',
+            password='StrongPassword2027!',
+            full_name=f'Burst User {i}',
+            phone=f'98765000{i:02d}',
+            is_verified=True,
+        )
+        for i in range(10)
+    ]
+
+    def _book(idx: int) -> int:
+        connections.close_all()
+        try:
+            u = users[idx]
+            cli = APIClient()
+            cli.force_authenticate(user=u)
+            resp = cli.post(
+                '/api/bookings/',
+                {
+                    'event_slug': event.slug,
+                    'members': [
+                        {
+                            'full_name': u.full_name,
+                            'email': u.email,
+                            'phone': u.phone,
+                            'college': 'REC',
+                            'year_of_study': 'IV Year',
+                            'is_leader': True,
+                        }
+                    ],
+                },
+                format='json',
+            )
+            return resp.status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(_book, range(10)))
+
+    assert results.count(201) == 3
+    assert results.count(409) == 7
+    assert Booking.objects.filter(event=event, status=Booking.Status.PENDING_PAYMENT).count() == 3
+
+
+def test_production_settings_hardening_guards():
+    with patch.dict(os.environ, {'SECRET_KEY': ''}, clear=False):
+        with pytest.raises(RuntimeError, match='SECRET_KEY'):
+            import config.settings.production as prod_mod
+            importlib.reload(prod_mod)
+
+    with patch.dict(
+        os.environ,
+        {
+            'SECRET_KEY': 'unit-test-only-long-random-production-secret-key-2027',
+            'CROSS_SITE_COOKIES': 'true',
+        },
+        clear=False,
+    ):
+        import config.settings.production as prod_mod
+        importlib.reload(prod_mod)
+        assert prod_mod.DEBUG is False
+        assert prod_mod.SESSION_COOKIE_SECURE is True
+        assert prod_mod.CSRF_COOKIE_SECURE is True
+        assert prod_mod.SESSION_COOKIE_SAMESITE == 'None'
+        assert prod_mod.CSRF_COOKIE_SAMESITE == 'None'
+        assert prod_mod.X_FRAME_OPTIONS == 'DENY'
+        assert prod_mod.SECURE_HSTS_SECONDS == 31536000
+
+
+def test_razorpay_test_mode_only_guard_rejects_live_keys(settings):
+    from apps.payments.gateway import GatewayConfigurationError, get_razorpay_credentials
+
+    settings.RAZORPAY_TEST_MODE_ONLY = True
+    settings.RAZORPAY_KEY_ID = 'rzp_live_blocked_example'
+    settings.RAZORPAY_KEY_SECRET = 'some_secret'
+    with pytest.raises(GatewayConfigurationError, match='Test Mode credentials'):
+        get_razorpay_credentials()
+
+    settings.RAZORPAY_KEY_ID = 'rzp_test_preview_safe'
+    assert get_razorpay_credentials() == ('rzp_test_preview_safe', 'some_secret')

@@ -1,23 +1,30 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, X } from 'lucide-react';
-import type { EventItem } from '../data/events';
+import { ArrowUpRight, Clock, X } from 'lucide-react';
+import type { FestivalEvent, ScheduleResponse } from '../types/api';
 
 interface ScheduleOverlayProps {
-  events: EventItem[];
+  events: FestivalEvent[];
+  schedule: ScheduleResponse | null;
   onClose: () => void;
-  onJumpToEvent: (index: number, openDossier?: boolean) => void;
+  onJumpToEvent: (index: number) => void;
 }
 
 export const ScheduleOverlay: React.FC<ScheduleOverlayProps> = ({
   events,
+  schedule,
   onClose,
   onJumpToEvent,
 }) => {
-  const days: EventItem['day'][] = [
-    'Day 01 · Jan 22, 2027',
-    'Day 02 · Jan 23, 2027',
+  const scheduled = schedule?.scheduled || events.filter((e) => e.is_schedule_published && e.day !== 'UNSCHEDULED');
+  const pending = schedule?.pending_confirmation || events.filter((e) => !e.is_schedule_published || e.day === 'UNSCHEDULED');
+
+  const days: Array<{ key: 'DAY_1' | 'DAY_2'; label: string }> = [
+    { key: 'DAY_1', label: 'Day 01 · Jan 22, 2027' },
+    { key: 'DAY_2', label: 'Day 02 · Jan 23, 2027' },
   ];
+
+  const findIndexBySlug = (slug: string) => events.findIndex((e) => e.slug === slug);
 
   return (
     <motion.div
@@ -49,67 +56,108 @@ export const ScheduleOverlay: React.FC<ScheduleOverlayProps> = ({
 
         <div className="mt-8 grid gap-10">
           {days.map((day) => {
-            const dayEvents = events
-              .map((ev, idx) => ({ ev, idx }))
-              .filter(({ ev }) => ev.day === day);
+            const dayEvents = scheduled.filter((ev) => ev.day === day.key);
+            if (dayEvents.length === 0) return null;
 
             return (
-              <section key={day}>
+              <section key={day.key}>
                 <div className="flex items-center justify-between border-b border-[#111111]/40 pb-2 mb-1">
-                  <h3 className="font-eyebrow text-[#111111]">{day}</h3>
+                  <h3 className="font-eyebrow text-[#111111]">{day.label}</h3>
                   <span className="font-eyebrow text-[#111111]/55">
-                    {dayEvents.length} SESSIONS
+                    {dayEvents.length} CONFIRMED SESSIONS
                   </span>
                 </div>
 
                 <div className="divide-y divide-[#111111]/20 border-b border-[#111111]/40">
-                  {dayEvents.map(({ ev, idx }) => (
-                    <div
-                      key={ev.id}
-                      className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 transition-colors hover:bg-[#111111]/[0.03] px-2 -mx-2"
-                    >
-                      <div className="flex items-start gap-4">
-                        <span className="font-mono text-[11px] text-[#111111]/50 pt-1">
-                          {ev.indexNumber}
-                        </span>
-                        <div>
-                          <div className="flex flex-wrap items-baseline gap-2.5">
-                            <h4 className="font-serif-display text-[26px] uppercase text-[#111111]">
-                              {ev.title}
-                            </h4>
-                            <span className="font-eyebrow text-[#891A20]">
-                              {ev.category}
-                            </span>
+                  {dayEvents.map((ev) => {
+                    const idx = findIndexBySlug(ev.slug);
+                    const feeUnit = ev.registration_mode === 'INDIVIDUAL' ? 'participant' : 'team';
+                    return (
+                      <div
+                        key={ev.id}
+                        className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 transition-colors hover:bg-[#111111]/[0.03] px-2 -mx-2"
+                      >
+                        <div className="flex items-start gap-4">
+                          <span className="font-mono text-[11px] text-[#111111]/50 pt-1">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div>
+                            <div className="flex flex-wrap items-baseline gap-2.5">
+                              <h4 className="font-serif-display text-[26px] uppercase text-[#111111]">
+                                {ev.official_name}
+                              </h4>
+                              <span className="font-eyebrow text-[#891A20]">{ev.category}</span>
+                            </div>
+                            <p className="mt-0.5 text-[12px] text-[#111111]/70">
+                              {ev.time_slot_label || 'Time TBA'} ·{' '}
+                              <span className="font-medium text-[#111111]">{ev.venue || 'Venue TBA'}</span> ·{' '}
+                              ₹{ev.fee_rupees}/{feeUnit}
+                            </p>
                           </div>
-                          <p className="mt-0.5 text-[12px] text-[#111111]/70">
-                            {ev.timeSlot} · <span className="font-medium text-[#111111]">{ev.venue}</span>
-                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 pl-7 sm:pl-0 shrink-0">
+                          {idx >= 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onJumpToEvent(idx)}
+                              className="inline-flex items-center gap-1 border border-[#111111] bg-[#111111] px-2.5 py-1 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] hover:border-[#891A20] transition-colors cursor-pointer"
+                            >
+                              <span>Inspect Disc</span>
+                              <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-2 pl-7 sm:pl-0 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onJumpToEvent(idx, false)}
-                          className="border border-[#111111]/35 px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors cursor-pointer"
-                        >
-                          Inspect Disc
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onJumpToEvent(idx, true)}
-                          className="inline-flex items-center gap-1 border border-[#111111] bg-[#111111] px-2.5 py-1 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] hover:border-[#891A20] transition-colors cursor-pointer"
-                        >
-                          <span>Register</span>
-                          <ArrowUpRight className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             );
           })}
+
+          {pending.length > 0 && (
+            <section>
+              <div className="flex items-center justify-between border-b border-[#111111]/40 pb-2 mb-1">
+                <h3 className="font-eyebrow text-[#891A20] flex items-center gap-1.5">
+                  <Clock className="h-3 w-3" />
+                  <span>PENDING ORGANIZER CONFIRMATION</span>
+                </h3>
+                <span className="font-eyebrow text-[#111111]/55">
+                  {pending.length} UNPUBLISHED SLOTS
+                </span>
+              </div>
+              <div className="divide-y divide-[#111111]/20 border-b border-[#111111]/40">
+                {pending.map((ev) => {
+                  const idx = findIndexBySlug(ev.slug);
+                  return (
+                    <div
+                      key={ev.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3.5 px-2 -mx-2"
+                    >
+                      <div>
+                        <span className="font-serif-display text-[22px] uppercase text-[#111111]">
+                          {ev.official_name}
+                        </span>
+                        <p className="text-[12px] text-[#111111]/65">
+                          Time and venue pending final confirmation by Film Club REC organizers.
+                        </p>
+                      </div>
+                      {idx >= 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onJumpToEvent(idx)}
+                          className="border border-[#111111]/35 px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors cursor-pointer self-start sm:self-center"
+                        >
+                          Inspect Disc
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </motion.div>
