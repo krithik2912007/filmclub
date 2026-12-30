@@ -161,7 +161,7 @@ def test_outbox_delivery_retry_flush_and_otp_redaction(settings, roles_bundle, s
 
 
 @pytest.mark.django_db
-def test_role_separation_refund_ticket_revocation_and_safe_csv(
+def test_role_separation_no_refunds_ticket_revocation_and_safe_csv(
     settings, roles_bundle, sample_event
 ):
     settings.RAZORPAY_KEY_ID = 'rzp_test_local_unit'
@@ -204,14 +204,23 @@ def test_role_separation_refund_ticket_revocation_and_safe_csv(
         },
         format='json',
     )
+    ticket = Ticket.objects.get(booking_id=booking_id)
 
-    # Volunteer is blocked from Admin bookings, finance, and refunds
+    # Volunteer is blocked from Admin bookings, finance, and ticket revocation
     vol_cli = APIClient()
     vol_cli.force_authenticate(user=roles_bundle['volunteer'])
     assert vol_cli.get('/api/admin/bookings/').status_code == 403
     assert vol_cli.get('/api/admin/finance/summary/').status_code == 403
+    assert (
+        vol_cli.post(
+            f'/api/admin/tickets/{ticket.id}/revoke/',
+            {'reason': 'Volunteer cannot revoke'},
+            format='json',
+        ).status_code
+        == 403
+    )
 
-    # Event Coordinator can view bookings & export sanitized CSV, but CANNOT refund or edit roles
+    # Event Coordinator can view bookings & export sanitized CSV, CANNOT revoke/refund via removed endpoint or edit roles
     coord_cli = APIClient()
     coord_cli.force_authenticate(user=roles_bundle['coordinator'])
     assert coord_cli.get('/api/admin/bookings/').status_code == 200
@@ -221,7 +230,7 @@ def test_role_separation_refund_ticket_revocation_and_safe_csv(
             {'reason': 'Coordinator attempt'},
             format='json',
         ).status_code
-        == 403
+        == 404
     )
     assert (
         coord_cli.patch(
@@ -238,7 +247,7 @@ def test_role_separation_refund_ticket_revocation_and_safe_csv(
     assert "'=cmd|calc" in csv_body
     assert "'+Malicious User" in csv_body
 
-    # Finance Admin cannot create events or change roles, CAN inspect finance & process Razorpay refund
+    # Finance Admin cannot create events or change roles, CAN inspect finance, CANNOT trigger removed refund endpoint
     fin_cli = APIClient()
     fin_cli.force_authenticate(user=roles_bundle['finance'])
     assert (
@@ -248,24 +257,39 @@ def test_role_separation_refund_ticket_revocation_and_safe_csv(
     fin_summary = fin_cli.get('/api/admin/finance/summary/')
     assert fin_summary.status_code == 200
     assert fin_summary.json()['total_revenue_rupees'] == 200
+    assert 'refunded_count' not in fin_summary.json()
+    assert fin_summary.json()['uncertain_count'] == 0
+    assert fin_summary.json()['manual_review_count'] == 0
 
-    with patch('apps.payments.services.create_razorpay_refund') as mock_refund:
-        mock_refund.return_value = {'id': 'rfnd_LOCAL_1', 'status': 'processed'}
-        refund_resp = fin_cli.post(
+    assert (
+        fin_cli.post(
             f'/api/admin/bookings/{booking_id}/refund/',
-            {'reason': 'Schedule conflict requested by team'},
+            {'reason': 'Policy check'},
             format='json',
-        )
-    assert refund_resp.status_code == 200
-    assert refund_resp.json()['booking']['status'] == Booking.Status.REFUNDED
-    assert Payment.objects.get(razorpay_order_id='order_P5_REF').status == Payment.Status.REFUNDED
-    assert Ticket.objects.get(booking_id=booking_id).status == Ticket.Status.REVOKED
-    assert AuditLog.objects.filter(action='BOOKING_REFUNDED', target_id=booking_id).exists()
-    assert EmailOutbox.objects.filter(booking_id=booking_id, template_key='BOOKING_REFUNDED').exists()
+        ).status_code
+        == 404
+    )
 
-    # Tech Admin can promote/update roles and cannot self-demote
+    # Admin ticket revocation MUST still work independently of removed refund functionality
     tech_cli = APIClient()
     tech_cli.force_authenticate(user=roles_bundle['tech'])
+    revoke_ok = tech_cli.post(
+        f'/api/admin/tickets/{ticket.id}/revoke/',
+        {'reason': 'Organizer disqualified duplicate entry'},
+        format='json',
+    )
+    assert revoke_ok.status_code == 200
+    assert revoke_ok.json()['status'] == Ticket.Status.REVOKED
+    assert AuditLog.objects.filter(action='TICKET_REVOKED', target_id=str(ticket.id)).exists()
+    admit_revoked = vol_cli.post(
+        '/api/checkin/admit/',
+        {'qr_payload': ticket.qr_payload, 'event_slug': sample_event.slug},
+        format='json',
+    )
+    assert admit_revoked.status_code == 409
+    assert admit_revoked.json()['outcome'] == 'REVOKED'
+
+    # Tech Admin can promote/update roles and cannot self-demote
     role_ok = tech_cli.patch(
         f'/api/admin/users/{roles_bundle["participant"].id}/role/',
         {'role': User.Role.VOLUNTEER, 'reason': 'Assigned to gate 2'},
@@ -344,3 +368,161 @@ def test_email_allowed_recipients_blocks_unlisted_preview_addresses(settings):
             body_text='Body',
         )
         assert msg_id_domain == '<preview.ok@brevo>'
+
+
+@pytest.mark.django_db(transaction=True)
+def test_outbox_encrypts_sensitive_content_recovers_leases_and_dedupes(settings, sample_event, roles_bundle):
+    from datetime import timedelta
+    from django.utils import timezone
+    from apps.accounts.views import send_otp_email, send_password_reset_link_email
+    from apps.notifications.services import enqueue_email
+
+    settings.EMAIL_PROVIDER = 'console'
+    settings.EMAIL_ASYNC_DISPATCH_ONLY = True
+
+    send_otp_email(email='otp@rec.edu', raw_code='987654', purpose='LOGIN_OTP')
+    send_password_reset_link_email(email='reset@rec.edu', raw_token='super-secret-reset-token-12345')
+
+    otp_row = EmailOutbox.objects.get(recipient_email='otp@rec.edu', template_key='LOGIN_OTP')
+    reset_row = EmailOutbox.objects.get(recipient_email='reset@rec.edu', template_key='PASSWORD_RESET_LINK')
+    assert '987654' not in otp_row.body_text
+    assert '987654' not in otp_row.encrypted_body
+    assert 'super-secret-reset-token-12345' not in reset_row.body_text
+    assert 'super-secret-reset-token-12345' not in reset_row.encrypted_body
+    assert otp_row.encrypted_body != ''
+
+    # Delivery purges encrypted ciphertext immediately
+    stats = flush_email_outbox()
+    assert stats['sent'] == 2
+    otp_row.refresh_from_db()
+    reset_row.refresh_from_db()
+    assert otp_row.status == EmailOutbox.Status.SENT
+    assert otp_row.encrypted_body == ''
+    assert reset_row.encrypted_body == ''
+
+    # Expired lease recovery + deduplication check
+    stale_row = enqueue_email(
+        recipient_email='lease@rec.edu',
+        subject='Lease Test',
+        body_text='Body',
+        template_key='GENERIC',
+        dedupe_key='DEDUPE:TEST:1',
+    )
+    dup_row = enqueue_email(
+        recipient_email='lease@rec.edu',
+        subject='Lease Test',
+        body_text='Body',
+        template_key='GENERIC',
+        dedupe_key='DEDUPE:TEST:1',
+    )
+    assert dup_row.id == stale_row.id
+
+    EmailOutbox.objects.filter(pk=stale_row.pk).update(
+        status=EmailOutbox.Status.PROCESSING,
+        locked_until=timezone.now() - timedelta(minutes=2),
+        locked_by='dead-worker',
+    )
+    recovered = flush_email_outbox()
+    assert recovered['sent'] == 1
+    stale_row.refresh_from_db()
+    assert stale_row.status == EmailOutbox.Status.SENT
+
+
+@pytest.mark.django_db
+def test_admin_bookings_and_outbox_pagination_page_size_and_scope_isolation(
+    roles_bundle, sample_event
+):
+    from apps.bookings.models import BookingMember
+    from apps.notifications.services import enqueue_email
+
+    other_ev = Event.objects.create(
+        slug='unassigned-pagination-ev',
+        official_name='UNASSIGNED EV',
+        short_name='Unassigned',
+        code='UA',
+        category='Other',
+        is_published=True,
+        is_registration_open=True,
+    )
+    sample_event.assigned_coordinators.add(roles_bundle['coordinator'])
+
+    # Create 210 bookings across two events (>200 legacy cap) to prove zero truncation
+    leaders = User.objects.bulk_create([
+        User(email=f'pg_leader_{i}@rec.edu', password='!', is_verified=True)
+        for i in range(210)
+    ])
+    bookings = []
+    for i in range(210):
+        target_ev = sample_event if i < 205 else other_ev
+        bookings.append(
+            Booking(
+                event=target_ev,
+                leader=leaders[i],
+                booking_ref=f'PG27-{i:04d}',
+                team_name=f'Team {i}',
+                amount_paise=20000,
+                status=Booking.Status.CONFIRMED,
+            )
+        )
+    created = Booking.objects.bulk_create(bookings)
+    BookingMember.objects.bulk_create([
+        BookingMember(
+            booking=b,
+            full_name=f'Member {idx}',
+            email=f'pg{idx}@rec.edu',
+            phone=f'98{idx:08d}',
+            college='REC',
+            year_of_study='II Year',
+            is_leader=True,
+        )
+        for idx, b in enumerate(created)
+    ])
+
+    vol_cli = APIClient()
+    vol_cli.force_authenticate(user=roles_bundle['volunteer'])
+    assert vol_cli.get('/api/admin/bookings/').status_code == 403
+    assert vol_cli.get('/api/admin/outbox/').status_code == 403
+
+    fin_cli = APIClient()
+    fin_cli.force_authenticate(user=roles_bundle['finance'])
+    p1 = fin_cli.get('/api/admin/bookings/?page=1&page_size=25')
+    assert p1.status_code == 200
+    assert p1.json()['count'] == 210
+    assert len(p1.json()['results']) == 25
+
+    p9 = fin_cli.get('/api/admin/bookings/?page=9&page_size=25')
+    assert p9.status_code == 200
+    assert len(p9.json()['results']) == 10
+
+    # max_page_size=200 enforced
+    capped = fin_cli.get('/api/admin/bookings/?page=1&page_size=500')
+    assert capped.status_code == 200
+    assert len(capped.json()['results']) == 200
+
+    # Coordinator sees only all 205 of their assigned event across pages, never other_ev
+    coord_cli = APIClient()
+    coord_cli.force_authenticate(user=roles_bundle['coordinator'])
+    cp = coord_cli.get('/api/admin/bookings/?page=1&page_size=200')
+    assert cp.status_code == 200
+    assert cp.json()['count'] == 205
+    cp2 = coord_cli.get('/api/admin/bookings/?page=2&page_size=200')
+    assert cp2.status_code == 200
+    assert len(cp2.json()['results']) == 5
+    all_coord_slugs = {row['event']['slug'] for row in cp.json()['results'] + cp2.json()['results']}
+    assert all_coord_slugs == {sample_event.slug}
+
+    # Outbox pagination + status filter + counts
+    for idx in range(55):
+        enqueue_email(
+            recipient_email=f'ob{idx}@rec.edu',
+            subject=f'Subj {idx}',
+            body_text='Body',
+            template_key='GENERIC',
+            dispatch_after_commit=False,
+        )
+    ob_res = fin_cli.get('/api/admin/outbox/?page=2&page_size=20&status=PENDING')
+    assert ob_res.status_code == 200
+    ob_json = ob_res.json()
+    assert ob_json['count'] == 55
+    assert len(ob_json['results']) == 20
+    assert ob_json['counts']['pending'] == 55

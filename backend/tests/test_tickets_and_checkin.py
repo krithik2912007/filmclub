@@ -53,11 +53,11 @@ def volunteer_user(db):
 @pytest.fixture
 def admin_user(db):
     return User.objects.create_user(
-        email='coord@filmclubrec.edu',
+        email='admin_tkt@filmclubrec.edu',
         password='StrongPassword2027!',
-        full_name='Event Coordinator',
+        full_name='Festival Super Admin',
         phone='9876500002',
-        role=User.Role.EVENT_COORDINATOR,
+        role=User.Role.SUPER_ADMIN,
         is_verified=True,
     )
 
@@ -469,3 +469,92 @@ def test_team_admit_all_individual_admit_one_checkin_logs_role_split_and_brevo_e
     assert ind_admit.status_code == 200
     assert ind_admit.json()['ticket']['booking_type'] == 'INDIVIDUAL'
     assert ind_admit.json()['ticket']['admit_count'] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_single_snapshot_checkin_stats_concurrent_admissions_and_published_scope(
+    volunteer_user, team_event, second_event
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from django.db import connections
+    from apps.bookings.models import Booking, BookingMember
+    from apps.events.models import Event
+    from apps.tickets.services import get_checkin_stats, issue_ticket_for_booking
+
+    unpublished = Event.objects.create(
+        slug='secret-checkin-unpublished',
+        official_name='SECRET EVENT',
+        short_name='Secret',
+        code='SEC',
+        category='Internal',
+        is_published=False,
+    )
+
+    u1 = User.objects.create_user(email='chk1@rec.edu', password='StrongPassword2027!', is_verified=True)
+    u2 = User.objects.create_user(email='chk2@rec.edu', password='StrongPassword2027!', is_verified=True)
+    u3 = User.objects.create_user(email='chk3@rec.edu', password='StrongPassword2027!', is_verified=True)
+
+    # Team booking (3 members), individual booking (1), legacy 0-member confirmed team booking (1 fallback)
+    b_team = Booking.objects.create(
+        event=team_event,
+        leader=u1,
+        booking_ref='CHK-T1',
+        booking_type=Event.RegistrationMode.TEAM,
+        status=Booking.Status.CONFIRMED,
+        amount_paise=30000,
+    )
+    BookingMember.objects.bulk_create([
+        BookingMember(booking=b_team, full_name=f'TM{i}', email=f'tm{i}@rec.edu', phone=f'977777770{i}', college='REC', year_of_study='II Year', is_leader=(i == 0))
+        for i in range(3)
+    ])
+    t_team = issue_ticket_for_booking(b_team)
+
+    b_ind = Booking.objects.create(
+        event=second_event,
+        leader=u2,
+        booking_ref='CHK-I1',
+        booking_type=Event.RegistrationMode.INDIVIDUAL,
+        status=Booking.Status.CONFIRMED,
+        amount_paise=0,
+    )
+    t_ind = issue_ticket_for_booking(b_ind)
+
+    b_legacy = Booking.objects.create(
+        event=team_event,
+        leader=u3,
+        booking_ref='CHK-LEG',
+        booking_type=Event.RegistrationMode.TEAM,
+        status=Booking.Status.CONFIRMED,
+        amount_paise=30000,
+    )
+    issue_ticket_for_booking(b_legacy)
+
+    def _admit_qr(qr: str):
+        connections.close_all()
+        try:
+            cli = APIClient()
+            cli.force_authenticate(user=volunteer_user)
+            return cli.post('/api/checkin/admit/', {'qr_payload': qr}, format='json').status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_t = pool.submit(_admit_qr, t_team.qr_payload)
+        f_i = pool.submit(_admit_qr, t_ind.qr_payload)
+        assert sorted([f_t.result(), f_i.result()]) == [200, 200]
+
+    stats = get_checkin_stats()
+    slugs = [row['slug'] for row in stats['events']]
+    assert unpublished.slug not in slugs
+
+    by_slug = {row['slug']: row for row in stats['events']}
+    assert by_slug[team_event.slug]['confirmed_bookings'] == 2
+    assert by_slug[team_event.slug]['checked_in_tickets'] == 1
+    assert by_slug[team_event.slug]['remaining'] == 1
+    assert by_slug[team_event.slug]['confirmed_participants'] == 4  # 3 + 1 legacy fallback
+    assert by_slug[team_event.slug]['checked_in_participants'] == 3
+
+    assert by_slug[second_event.slug]['confirmed_bookings'] == 1
+    assert by_slug[second_event.slug]['checked_in_tickets'] == 1
+    assert by_slug[second_event.slug]['confirmed_participants'] == 1
+    assert by_slug[second_event.slug]['checked_in_participants'] == 1

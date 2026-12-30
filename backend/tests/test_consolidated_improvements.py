@@ -202,9 +202,11 @@ def test_event_coordinator_assignment_scoping_and_permissions():
     listed_ids = [e['id'] for e in ca_cli.get('/api/admin/events/').json()]
     assert listed_ids == [ev1_id]
     assert ca_cli.get(f'/api/admin/events/{ev2_id}/').status_code == 404
-    assert ca_cli.get('/api/admin/bookings/').json() == []
+    bookings_res = ca_cli.get('/api/admin/bookings/').json()
+    assert bookings_res['count'] == 0
+    assert bookings_res['results'] == []
 
-    # coord_a can update their assigned event tagline, CANNOT create, delete, or reassign coordinators
+    # coord_a can update assigned event details & delete empty assigned event, CANNOT create, reassign, or delete unassigned event
     assert ca_cli.patch(f'/api/admin/events/{ev1_id}/', {'tagline': 'Updated Tagline'}, format='json').status_code == 200
     assert ca_cli.patch(
         f'/api/admin/events/{ev1_id}/',
@@ -212,7 +214,8 @@ def test_event_coordinator_assignment_scoping_and_permissions():
         format='json',
     ).status_code == 403
     assert ca_cli.post('/api/admin/events/', {'official_name': 'Unauthorized'}, format='json').status_code == 403
-    assert ca_cli.delete(f'/api/admin/events/{ev1_id}/').status_code == 403
+    assert ca_cli.delete(f'/api/admin/events/{ev2_id}/').status_code == 404
+    assert ca_cli.delete(f'/api/admin/events/{ev1_id}/').status_code == 204
 
 
 @pytest.mark.django_db
@@ -534,3 +537,297 @@ def test_volunteer_scanner_dismiss_sequence_and_role_audit():
     audit = AuditLog.objects.filter(action='USER_ROLE_UPDATED', target_id=str(lead1.id)).latest('created_at')
     assert audit.metadata['previous_role'] == User.Role.PARTICIPANT
     assert audit.metadata['new_role'] == User.Role.EVENT_COORDINATOR
+
+
+@pytest.mark.django_db
+def test_coordinator_full_dashboard_scanner_finance_and_strict_isolation():
+    from apps.bookings.models import Booking
+    from apps.tickets.models import CheckInLog, Ticket
+
+    super_admin = User.objects.create_user(
+        email='admin_full@filmclubrec.edu',
+        password='StrongPassword!27',
+        full_name='Festival Admin',
+        role=User.Role.SUPER_ADMIN,
+        is_verified=True,
+    )
+    coord1 = User.objects.create_user(
+        email='coord1_full@filmclubrec.edu',
+        password='StrongPassword!27',
+        full_name='Coordinator One',
+        role=User.Role.EVENT_COORDINATOR,
+        is_verified=True,
+    )
+    coord2 = User.objects.create_user(
+        email='coord2_full@filmclubrec.edu',
+        password='StrongPassword!27',
+        full_name='Coordinator Two',
+        role=User.Role.EVENT_COORDINATOR,
+        is_verified=True,
+    )
+    coord_empty = User.objects.create_user(
+        email='coord_none@filmclubrec.edu',
+        password='StrongPassword!27',
+        full_name='Unassigned Coord',
+        role=User.Role.EVENT_COORDINATOR,
+        is_verified=True,
+    )
+    volunteer = User.objects.create_user(
+        email='vol_scope@filmclubrec.edu',
+        password='StrongPassword!27',
+        full_name='Gate Volunteer',
+        role=User.Role.VOLUNTEER,
+        is_verified=True,
+    )
+    p1 = User.objects.create_user(email='p1_scope@rec.edu', password='StrongPassword!27', is_verified=True)
+    p2 = User.objects.create_user(email='p2_scope@rec.edu', password='StrongPassword!27', is_verified=True)
+
+    ev_marquee = Event.objects.create(
+        slug='screening-the-marquee',
+        official_name='SCREENING / THE MARQUEE',
+        short_name='Marquee',
+        code='MQ',
+        fee_paise=0,
+        capacity=20,
+        display_order=1,
+        is_published=True,
+        is_registration_open=True,
+    )
+    ev_marquee.assigned_coordinators.add(coord1, coord2)
+
+    ev_cinewars = Event.objects.create(
+        slug='cinewars-assigned',
+        official_name='CINEWARS',
+        short_name='Cinewars',
+        code='CW',
+        fee_paise=0,
+        capacity=20,
+        display_order=2,
+        is_published=True,
+        is_registration_open=True,
+    )
+    ev_cinewars.assigned_coordinators.add(coord1)
+
+    ev_other = Event.objects.create(
+        slug='unassigned-secret-event',
+        official_name='UNASSIGNED EVENT',
+        short_name='Other',
+        code='OT',
+        fee_paise=0,
+        capacity=20,
+        display_order=3,
+        is_published=True,
+        is_registration_open=True,
+    )
+    ev_other.assigned_coordinators.add(coord2)
+
+    ev_deletable = Event.objects.create(
+        slug='temp-assigned-empty',
+        official_name='TEMP ASSIGNED EMPTY',
+        short_name='Temp',
+        code='TP',
+        fee_paise=0,
+        display_order=4,
+        is_published=True,
+        is_registration_open=True,
+    )
+    ev_deletable.assigned_coordinators.add(coord1)
+
+    # Confirm free bookings on ev_marquee (₹0? test paid fee amount in summary directly after) + ev_other
+    def _book_and_confirm(cli, user, ev_obj, phone_suffix):
+        b = cli.post(
+            '/api/bookings/',
+            {
+                'event_slug': ev_obj.slug,
+                'team_name': f'Crew {ev_obj.code}',
+                'members': [
+                    {
+                        'full_name': f'Lead {ev_obj.code}',
+                        'email': user.email,
+                        'phone': f'9876500{phone_suffix}',
+                        'college': 'REC',
+                        'year_of_study': 'III Year',
+                        'is_leader': True,
+                    }
+                ],
+            },
+            format='json',
+        ).json()
+        confirmed = cli.post('/api/payments/free-confirm/', {'booking_id': b['id']}, format='json').json()['booking']
+        return confirmed, confirmed['ticket']
+
+    c_p1 = APIClient()
+    c_p1.force_authenticate(user=p1)
+    b_mq, t_mq = _book_and_confirm(c_p1, p1, ev_marquee, '101')
+    b_cw, t_cw = _book_and_confirm(c_p1, p1, ev_cinewars, '102')
+
+    c_p2 = APIClient()
+    c_p2.force_authenticate(user=p2)
+    b_ot, t_ot = _book_and_confirm(c_p2, p2, ev_other, '201')
+
+    # Set authoritative confirmed fee amounts in DB so finance totals clearly distinguish assigned vs unassigned
+    Booking.objects.filter(pk=b_mq['id']).update(amount_paise=50000)
+    Booking.objects.filter(pk=b_cw['id']).update(amount_paise=30000)
+    Booking.objects.filter(pk=b_ot['id']).update(amount_paise=90000)
+
+    c1_cli = APIClient()
+    c1_cli.force_authenticate(user=coord1)
+    c2_cli = APIClient()
+    c2_cli.force_authenticate(user=coord2)
+    sa_cli = APIClient()
+    sa_cli.force_authenticate(user=super_admin)
+
+    # 1-5. Coordinator event studio scope, publish/unpublish, multi-coord, delete safeguard
+    c1_events = c1_cli.get('/api/admin/events/').json()
+    assert {e['slug'] for e in c1_events} == {
+        'screening-the-marquee',
+        'cinewars-assigned',
+        'temp-assigned-empty',
+    }
+    assert {e['slug'] for e in c2_cli.get('/api/admin/events/').json()} == {
+        'screening-the-marquee',
+        'unassigned-secret-event',
+    }
+    assert c1_cli.get(f'/api/admin/events/{ev_other.id}/').status_code == 404
+    assert c1_cli.patch(f'/api/admin/events/{ev_other.id}/', {'tagline': 'Hack'}, format='json').status_code == 404
+    assert c1_cli.delete(f'/api/admin/events/{ev_other.id}/').status_code == 404
+
+    # Both coord1 & coord2 can edit & publish/unpublish shared event ev_marquee
+    unpub = c1_cli.patch(
+        f'/api/admin/events/{ev_marquee.id}/',
+        {'is_published': False, 'display_order': 9, 'capacity': 35},
+        format='json',
+    )
+    assert unpub.status_code == 200
+    assert unpub.json()['is_published'] is False
+    assert unpub.json()['display_order'] == 9
+    repub = c2_cli.patch(
+        f'/api/admin/events/{ev_marquee.id}/',
+        {'is_published': True},
+        format='json',
+    )
+    assert repub.status_code == 200 and repub.json()['is_published'] is True
+
+    # Delete safeguarded on event with bookings (409), succeeds on empty assigned event (204)
+    assert c1_cli.delete(f'/api/admin/events/{ev_marquee.id}/').status_code == 409
+    assert c1_cli.delete(f'/api/admin/events/{ev_deletable.id}/').status_code == 204
+    assert Event.objects.filter(pk=ev_deletable.id).exists() is False
+
+    # 6. Bookings & CSV scoped + explicit unassigned event_slug blocked with 403
+    c1_bookings = c1_cli.get('/api/admin/bookings/').json()
+    assert c1_bookings['count'] == 2
+    assert {r['event']['slug'] for r in c1_bookings['results']} == {
+        'screening-the-marquee',
+        'cinewars-assigned',
+    }
+    assert c1_cli.get(f'/api/admin/bookings/?event_slug={ev_other.slug}').status_code == 403
+    assert c1_cli.get(f'/api/admin/bookings/export.csv?event_slug={ev_other.slug}').status_code == 403
+
+    csv_ok = c1_cli.get('/api/admin/bookings/export.csv')
+    assert csv_ok.status_code == 200
+    csv_text = csv_ok.content.decode('utf-8')
+    assert b_mq['booking_ref'] in csv_text
+    assert b_cw['booking_ref'] in csv_text
+    assert b_ot['booking_ref'] not in csv_text
+
+    # 7-8. Finance summary strictly scoped; reconciliation & refund endpoints denied
+    fin_c1 = c1_cli.get('/api/admin/finance/summary/')
+    assert fin_c1.status_code == 200
+    assert fin_c1.json()['total_revenue_rupees'] == 800  # 500 + 300 only (excludes 900 from ev_other!)
+    assert fin_c1.json()['confirmed_count'] == 2
+    assert {e['slug'] for e in fin_c1.json()['events']} == {
+        'screening-the-marquee',
+        'cinewars-assigned',
+    }
+    assert c1_cli.post('/api/admin/payments/reconcile/', {}, format='json').status_code == 403
+    assert c1_cli.post(f'/api/admin/bookings/{b_mq["id"]}/refund/', {'reason': 'No'}, format='json').status_code == 404
+    assert c_p1.post(f'/api/bookings/{b_mq["id"]}/cancel/').status_code == 404
+
+    # 9-11. Coordinator scanner isolation (lookup, admit, stats, recent scan logs)
+    vol_cli = APIClient()
+    vol_cli.force_authenticate(user=volunteer)
+    # Volunteer logs a scan on unassigned event first so CheckInLog has cross-event activity
+    assert vol_cli.post('/api/checkin/admit/', {'qr_payload': t_ot['qr_payload']}, format='json').status_code == 200
+
+    # Coordinator blocked (403, zero PII!) looking up or admitting unassigned ticket (by QR or ticket_code or slug)
+    bad_l1 = c1_cli.post('/api/checkin/lookup/', {'qr_payload': t_ot['qr_payload']}, format='json')
+    assert bad_l1.status_code == 403
+    assert 'ticket' not in bad_l1.json()
+    bad_l2 = c1_cli.post(
+        '/api/checkin/lookup/',
+        {'ticket_code': t_ot['ticket_code'], 'event_slug': ev_other.slug},
+        format='json',
+    )
+    assert bad_l2.status_code == 403
+    bad_a1 = c1_cli.post('/api/checkin/admit/', {'qr_payload': t_ot['qr_payload']}, format='json')
+    assert bad_a1.status_code == 403
+    bad_a2 = c1_cli.post(
+        '/api/checkin/admit/',
+        {'ticket_code': t_cw['ticket_code'], 'event_slug': ev_other.slug},
+        format='json',
+    )
+    assert bad_a2.status_code == 403
+
+    # Coordinator CAN look up & admit tickets belonging to assigned events
+    ok_l = c1_cli.post('/api/checkin/lookup/', {'ticket_code': t_mq['ticket_code']}, format='json')
+    assert ok_l.status_code == 200
+    assert ok_l.json()['ticket']['event_slug'] == 'screening-the-marquee'
+    ok_a = c1_cli.post(
+        '/api/checkin/admit/',
+        {'qr_payload': t_mq['qr_payload'], 'event_slug': ev_marquee.slug},
+        format='json',
+    )
+    assert ok_a.status_code == 200 and ok_a.json()['admitted'] is True
+
+    # Stats & recent_logs strictly scoped for coordinator; full for Admin/Volunteer
+    c1_stats = c1_cli.get('/api/checkin/stats/').json()
+    assert {e['slug'] for e in c1_stats['events']} == {'screening-the-marquee', 'cinewars-assigned'}
+    assert all(log['event_name'] != 'UNASSIGNED EVENT' for log in c1_stats['recent_logs'])
+    assert {log['event_name'] for log in c1_stats['recent_logs']} == {'SCREENING / THE MARQUEE'}
+
+    sa_stats = sa_cli.get('/api/checkin/stats/').json()
+    assert {e['slug'] for e in sa_stats['events']} == {
+        'screening-the-marquee',
+        'cinewars-assigned',
+        'unassigned-secret-event',
+    }
+    assert any(log['event_name'] == 'UNASSIGNED EVENT' for log in sa_stats['recent_logs'])
+
+    # Coordinator with 0 assigned events sees empty stats & 0 events
+    ce_cli = APIClient()
+    ce_cli.force_authenticate(user=coord_empty)
+    assert ce_cli.get('/api/admin/events/').json() == []
+    assert ce_cli.get('/api/checkin/stats/').json() == {'events': [], 'recent_logs': []}
+    assert ce_cli.get('/api/admin/finance/summary/').json()['confirmed_count'] == 0
+    assert ce_cli.post('/api/checkin/lookup/', {'ticket_code': t_cw['ticket_code']}, format='json').status_code == 403
+
+    # 12. Ticket revocation denied to coordinator EVEN FOR THEIR OWN ASSIGNED EVENT; Admin succeeds
+    assert (
+        c1_cli.post(
+            f'/api/admin/tickets/{t_cw["id"]}/revoke/',
+            {'reason': 'Coordinator cannot revoke'},
+            format='json',
+        ).status_code
+        == 403
+    )
+    assert Ticket.objects.get(pk=t_cw['id']).status == Ticket.Status.ACTIVE
+    assert (
+        sa_cli.post(
+            f'/api/admin/tickets/{t_cw["id"]}/revoke/',
+            {'reason': 'Admin revocation'},
+            format='json',
+        ).status_code
+        == 200
+    )
+    assert Ticket.objects.get(pk=t_cw['id']).status == Ticket.Status.REVOKED
+
+    # 13-14. Outbox, Audit, Coordinator Directory denied to coordinators; Admin unrestricted
+    assert c1_cli.get('/api/admin/outbox/').status_code == 403
+    assert c1_cli.get('/api/admin/audit-logs/').status_code == 403
+    assert c1_cli.get('/api/admin/coordinators/').status_code == 403
+
+    assert sa_cli.get('/api/admin/outbox/').status_code == 200
+    assert sa_cli.get('/api/admin/audit-logs/').status_code == 200
+    assert sa_cli.get('/api/admin/coordinators/').status_code == 200
+    assert sa_cli.get('/api/admin/finance/summary/').json()['total_revenue_rupees'] == 1700
+    assert sa_cli.get('/api/admin/bookings/').json()['count'] == 3

@@ -2,7 +2,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.permissions import IsAnyOperationsAdmin
+from common.permissions import IsFinanceAdmin
 from .models import AuditLog
 
 
@@ -24,7 +24,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
 
 class AdminAuditLogListView(APIView):
-    permission_classes = [IsAnyOperationsAdmin]
+    permission_classes = [IsFinanceAdmin]
 
     def get(self, request):
         logs = AuditLog.objects.select_related('actor').all()[:60]

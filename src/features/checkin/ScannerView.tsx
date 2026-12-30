@@ -20,6 +20,7 @@ import type {
 } from '../../types/api';
 import {
   admitTicketCheckIn,
+  fetchAdminEvents,
   fetchCheckInStats,
   logoutUser,
   lookupTicketCheckIn,
@@ -61,6 +62,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
   };
 
+  const isCoordinatorOnly =
+    currentUser.role === 'EVENT_COORDINATOR' &&
+    !currentUser.is_superuser &&
+    !currentUser.is_staff;
+
+  const [assignedEvents, setAssignedEvents] = useState<FestivalEvent[] | null>(
+    isCoordinatorOnly ? null : events
+  );
+  const availableEvents = isCoordinatorOnly ? assignedEvents ?? [] : events;
+
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>('');
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string>('');
@@ -71,6 +82,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [stats, setStats] = useState<CheckInStatsResponse | null>(null);
+
+  useEffect(() => {
+    if (!isCoordinatorOnly) {
+      setAssignedEvents(events);
+      return;
+    }
+    fetchAdminEvents()
+      .then((list) => {
+        setAssignedEvents(list);
+        if (list.length === 1) {
+          setSelectedEventSlug(list[0].slug);
+        }
+      })
+      .catch(() => setAssignedEvents([]));
+  }, [isCoordinatorOnly, events]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -240,10 +266,11 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#111111] pb-4">
           <div>
             <p className="font-eyebrow text-[#891A20]">
-              GATE CHECK-IN TERMINAL · {currentUser.email}
+              {isCoordinatorOnly ? 'COORDINATOR CHECK-IN TERMINAL' : 'GATE CHECK-IN TERMINAL'} ·{' '}
+              {currentUser.email}
             </p>
             <h2 className="font-serif-display text-[34px] sm:text-[44px] uppercase leading-none">
-              VOLUNTEER QR SCANNER
+              {isCoordinatorOnly ? 'ASSIGNED EVENT SCANNER' : 'VOLUNTEER QR SCANNER'}
             </h2>
           </div>
 
@@ -301,8 +328,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                     }}
                     className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[12.5px]"
                   >
-                    <option value="">All Festival Events</option>
-                    {events.map((ev) => (
+                    {isCoordinatorOnly ? (
+                      availableEvents.length === 0 ? (
+                        <option value="">No Assigned Events</option>
+                      ) : availableEvents.length > 1 ? (
+                        <option value="">All Assigned Events</option>
+                      ) : null
+                    ) : (
+                      <option value="">All Festival Events</option>
+                    )}
+                    {availableEvents.map((ev) => (
                       <option key={ev.slug} value={ev.slug}>
                         {ev.official_name} ({ev.code || ev.short_name})
                       </option>
@@ -313,8 +348,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 <div className="pt-4">
                   <button
                     type="button"
+                    disabled={isCoordinatorOnly && assignedEvents !== null && availableEvents.length === 0}
                     onClick={cameraActive ? stopCamera : startCamera}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-medium uppercase tracking-wider cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-medium uppercase tracking-wider cursor-pointer disabled:opacity-45 ${
                       cameraActive
                         ? 'bg-[#891A20] text-[#F3F2EE]'
                         : 'bg-[#111111] text-[#F3F2EE] hover:bg-[#891A20]'
@@ -559,6 +595,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                       <span className="font-medium truncate pr-2">{row.official_name}</span>
                       <span className="font-mono text-[11px] shrink-0">
                         {row.checked_in_tickets}/{row.confirmed_bookings} IN
+                        {row.confirmed_participants !== undefined &&
+                          ` · ${row.checked_in_participants ?? 0}/${row.confirmed_participants} PPL`}
                       </span>
                     </div>
                   ))}

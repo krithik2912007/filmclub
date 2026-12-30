@@ -1,23 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Mail, RefreshCw, RotateCcw, Shield, Users } from 'lucide-react';
+import { AlertTriangle, Download, Mail, RefreshCw, Shield, Users } from 'lucide-react';
 import type {
   AuditLogItem,
   AuthUser,
+  AuthorizedPaymentRecord,
   BookingRecord,
   EmailOutboxItem,
+  FailedWebhookRecord,
   FestivalEvent,
   FinanceSummaryResponse,
+  FinancialEventRecord,
+  PaymentHealthResponse,
+  PaymentOrderAttemptRecord,
+  ReconciliationRunRecord,
 } from '../../types/api';
 import {
   fetchAdminBookings,
   fetchAdminUsers,
   fetchAuditLogs,
+  fetchAuthorizedPayments,
+  fetchFailedWebhooks,
   fetchFinanceSummary,
+  fetchFinancialEvents,
   fetchOutboxItems,
+  fetchPaymentHealth,
+  fetchPaymentOrderAttempts,
+  fetchReconciliationRuns,
   flushOutboxItems,
   getAdminBookingsCsvUrl,
   reconcileAdminPayments,
-  refundAdminBooking,
   updateUserRole,
 } from '../../lib/api-client';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -43,9 +54,9 @@ const ROLE_IMPLICATIONS: Record<string, string> = {
   PARTICIPANT: 'Standard attendee access: browse events, create bookings, pay fees, and view own QR tickets.',
   VOLUNTEER: 'Gate operations access: opens Volunteer QR Check-In scanner to admit or inspect event passes.',
   EVENT_COORDINATOR: 'Scoped event organizer access: edits assigned events and views bookings/CSV for assigned events only.',
-  FINANCE_ADMIN: 'Financial operations access: views ledger, reconciles Razorpay orders, and issues refunds.',
+  FINANCE_ADMIN: 'Financial operations access: views ledger, reconciles Razorpay orders, and resolves uncertain or manual-review payments.',
   TECH_ADMIN: 'Technical operations access: manages all events, coordinator assignments, email outbox, and user roles.',
-  SUPER_ADMIN: 'Full platform access: unrestricted access to all events, bookings, refunds, outbox, audit logs, and RBAC.',
+  SUPER_ADMIN: 'Full platform access: unrestricted access to all events, bookings, reconciliation, outbox, audit logs, and RBAC.',
 };
 
 export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
@@ -54,6 +65,11 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
   events,
 }) => {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
+  const [bookingsTotal, setBookingsTotal] = useState(0);
+  const [bookingsPage, setBookingsPage] = useState(1);
+  const [bookingsPageSize] = useState(50);
+  const [bookingsHasNext, setBookingsHasNext] = useState(false);
+  const [bookingsHasPrev, setBookingsHasPrev] = useState(false);
   const [eventFilter, setEventFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchQ, setSearchQ] = useState('');
@@ -62,14 +78,38 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [outbox, setOutbox] = useState<EmailOutboxItem[]>([]);
+  const [outboxTotal, setOutboxTotal] = useState(0);
+  const [outboxPage, setOutboxPage] = useState(1);
+  const [outboxStatusFilter, setOutboxStatusFilter] = useState('');
+  const [outboxHasNext, setOutboxHasNext] = useState(false);
+  const [outboxHasPrev, setOutboxHasPrev] = useState(false);
+  const [outboxCounts, setOutboxCounts] = useState<{
+    pending: number;
+    processing: number;
+    sent: number;
+    failed: number;
+    expired: number;
+  } | null>(null);
   const [audits, setAudits] = useState<AuditLogItem[]>([]);
+  const [paymentHealth, setPaymentHealth] = useState<PaymentHealthResponse | null>(null);
+  const [authorizedPayments, setAuthorizedPayments] = useState<AuthorizedPaymentRecord[]>([]);
+  const [ambiguousAttempts, setAmbiguousAttempts] = useState<PaymentOrderAttemptRecord[]>([]);
+  const [financialEvents, setFinancialEvents] = useState<FinancialEventRecord[]>([]);
+  const [failedWebhooks, setFailedWebhooks] = useState<FailedWebhookRecord[]>([]);
+  const [reconcileRuns, setReconcileRuns] = useState<ReconciliationRunRecord[]>([]);
+  const [opsInspectorTab, setOpsInspectorTab] = useState<
+    'authorized' | 'attempts' | 'financial' | 'webhooks' | 'runs'
+  >('authorized');
+
+  const isCoordinatorOnly =
+    currentUser.role === 'EVENT_COORDINATOR' &&
+    !currentUser.is_superuser &&
+    !currentUser.is_staff;
+  const canAccessOutboxAndAudit =
+    currentUser.is_super_or_tech_admin || currentUser.is_finance_admin;
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
-  const [refundTarget, setRefundTarget] = useState<BookingRecord | null>(null);
-  const [refundReason, setRefundReason] = useState('');
-  const [refundBusy, setRefundBusy] = useState(false);
-  const [refundError, setRefundError] = useState('');
   const [pendingRoleChange, setPendingRoleChange] = useState<{
     user: AuthUser;
     currentRole: string;
@@ -78,32 +118,56 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
   const [roleBusy, setRoleBusy] = useState(false);
   const [roleError, setRoleError] = useState('');
 
-  const loadBookings = useCallback(async () => {
+  const loadBookings = useCallback(async (pageOverride?: number) => {
     setBusy(true);
     try {
-      const list = await fetchAdminBookings({
+      const res = await fetchAdminBookings({
         event_slug: eventFilter || undefined,
         status: statusFilter || undefined,
         q: searchQ || undefined,
+        page: pageOverride ?? bookingsPage,
+        page_size: bookingsPageSize,
       });
-      setBookings(list);
+      setBookings(res.results);
+      setBookingsTotal(res.count);
+      setBookingsHasNext(Boolean(res.next));
+      setBookingsHasPrev(Boolean(res.previous));
     } catch (err) {
       setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Failed to load bookings.' });
     } finally {
       setBusy(false);
     }
-  }, [eventFilter, statusFilter, searchQ]);
+  }, [eventFilter, statusFilter, searchQ, bookingsPage, bookingsPageSize]);
 
   const loadFinance = useCallback(async () => {
     setBusy(true);
     try {
-      setFinance(await fetchFinanceSummary());
+      const summary = await fetchFinanceSummary();
+      setFinance(summary);
+      if (!isCoordinatorOnly && canAccessOutboxAndAudit) {
+        const [health, authRes, attRes, finRes, whRes, runsRes] = await Promise.all([
+          fetchPaymentHealth(),
+          fetchAuthorizedPayments(),
+          fetchPaymentOrderAttempts({ status: 'AMBIGUOUS', page_size: 25 }),
+          fetchFinancialEvents({ page_size: 25 }),
+          fetchFailedWebhooks(),
+          fetchReconciliationRuns(),
+        ]);
+        setPaymentHealth(health);
+        setAuthorizedPayments(authRes.results);
+        setAmbiguousAttempts(attRes.results);
+        setFinancialEvents(finRes.results);
+        setFailedWebhooks(whRes.results);
+        setReconcileRuns(runsRes.results);
+      } else {
+        setPaymentHealth(null);
+      }
     } catch (err) {
       setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Failed to load finance summary.' });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [isCoordinatorOnly, canAccessOutboxAndAudit]);
 
   const loadUsers = useCallback(async () => {
     if (!currentUser.is_super_or_tech_admin) return;
@@ -117,18 +181,32 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
     }
   }, [currentUser.is_super_or_tech_admin, userSearch]);
 
-  const loadOutboxAndAudit = useCallback(async () => {
+  const loadOutboxAndAudit = useCallback(async (pageOverride?: number) => {
+    if (!canAccessOutboxAndAudit) return;
     setBusy(true);
     try {
-      const [ob, au] = await Promise.all([fetchOutboxItems(), fetchAuditLogs()]);
-      setOutbox(ob);
+      const [ob, au, health] = await Promise.all([
+        fetchOutboxItems({
+          page: pageOverride ?? outboxPage,
+          page_size: 50,
+          status: outboxStatusFilter || undefined,
+        }),
+        fetchAuditLogs(),
+        fetchPaymentHealth(),
+      ]);
+      setOutbox(ob.results);
+      setOutboxTotal(ob.count);
+      setOutboxHasNext(Boolean(ob.next));
+      setOutboxHasPrev(Boolean(ob.previous));
+      setOutboxCounts(ob.counts ?? null);
       setAudits(au);
+      setPaymentHealth(health);
     } catch (err) {
       setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Failed to load logs.' });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [canAccessOutboxAndAudit, outboxPage, outboxStatusFilter]);
 
   useEffect(() => {
     setFeedback(null);
@@ -138,36 +216,6 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
     else if (tab === 'outbox') loadOutboxAndAudit();
   }, [tab, loadBookings, loadFinance, loadUsers, loadOutboxAndAudit]);
 
-  const handleRefundRequest = (booking: BookingRecord) => {
-    setRefundReason('');
-    setRefundError('');
-    setRefundTarget(booking);
-  };
-
-  const handleConfirmRefund = async () => {
-    if (!refundTarget) return;
-    const cleanReason = refundReason.trim();
-    if (cleanReason.length < 3) {
-      setRefundError('Enter a refund reason of at least 3 characters.');
-      return;
-    }
-    setRefundBusy(true);
-    setRefundError('');
-    setFeedback(null);
-    try {
-      await refundAdminBooking(refundTarget.id, cleanReason);
-      const ref = refundTarget.booking_ref;
-      setRefundTarget(null);
-      setRefundReason('');
-      setFeedback({ type: 'ok', msg: `Refund processed & ticket revoked for ${ref}.` });
-      await loadBookings();
-    } catch (err) {
-      setRefundError(err instanceof Error ? err.message : 'Refund failed.');
-    } finally {
-      setRefundBusy(false);
-    }
-  };
-
   const handleReconcile = async () => {
     setBusy(true);
     setFeedback(null);
@@ -175,7 +223,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
       const res = await reconcileAdminPayments(5);
       setFeedback({
         type: 'ok',
-        msg: `Reconciled ${res.checked} order(s): ${res.confirmed} confirmed, ${res.expired} expired, ${res.refund_pending} conflict(s).`,
+        msg: `Reconciled ${res.checked} order(s): ${res.confirmed} confirmed, ${res.recovered_orders} recovered, ${res.expired} expired, ${res.uncertain} uncertain, ${res.manual_review} manual review.`,
       });
       await loadFinance();
     } catch (err) {
@@ -256,10 +304,15 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                 <label className="block font-eyebrow text-[#111111]/65 mb-1">EVENT</label>
                 <select
                   value={eventFilter}
-                  onChange={(e) => setEventFilter(e.target.value)}
+                  onChange={(e) => {
+                    setBookingsPage(1);
+                    setEventFilter(e.target.value);
+                  }}
                   className="border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
                 >
-                  <option value="">All Events</option>
+                  <option value="">
+                    {isCoordinatorOnly ? 'All Assigned Events' : 'All Events'}
+                  </option>
                   {events.map((ev) => (
                     <option key={ev.slug} value={ev.slug}>
                       {ev.official_name}
@@ -271,16 +324,18 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                 <label className="block font-eyebrow text-[#111111]/65 mb-1">STATUS</label>
                 <select
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                  onChange={(e) => {
+                    setBookingsPage(1);
+                    setStatusFilter(e.target.value);
+                  }}
                   className="border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
                 >
                   <option value="">All Statuses</option>
                   <option value="CONFIRMED">CONFIRMED</option>
                   <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
-                  <option value="REFUND_PENDING">REFUND_PENDING</option>
-                  <option value="REFUNDED">REFUNDED</option>
+                  <option value="PAYMENT_UNCERTAIN">PAYMENT_UNCERTAIN</option>
+                  <option value="MANUAL_REVIEW_REQUIRED">MANUAL_REVIEW_REQUIRED</option>
                   <option value="PAYMENT_FAILED">PAYMENT_FAILED</option>
-                  <option value="CANCELLED">CANCELLED</option>
                   <option value="EXPIRED">EXPIRED</option>
                 </select>
               </div>
@@ -289,14 +344,20 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                 <input
                   type="text"
                   value={searchQ}
-                  onChange={(e) => setSearchQ(e.target.value)}
+                  onChange={(e) => {
+                    setBookingsPage(1);
+                    setSearchQ(e.target.value);
+                  }}
                   placeholder="Ref, team, email..."
                   className="border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
                 />
               </div>
               <button
                 type="button"
-                onClick={loadBookings}
+                onClick={() => {
+                  setBookingsPage(1);
+                  loadBookings(1);
+                }}
                 className="bg-[#111111] px-3 py-1.5 text-[12px] text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
               >
                 Filter
@@ -327,13 +388,13 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                   <th className="p-3">MEMBERS</th>
                   <th className="p-3">FEE</th>
                   <th className="p-3">TICKET</th>
-                  <th className="p-3 text-right">ACTIONS</th>
+                  <th className="p-3">TICKET</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#111111]/15">
                 {bookings.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-4 text-center text-[#111111]/60">
+                    <td colSpan={7} className="p-4 text-center text-[#111111]/60">
                       {busy ? 'Loading bookings...' : 'No bookings match your filters.'}
                     </td>
                   </tr>
@@ -370,25 +431,35 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                       <td className="p-3 font-mono text-[11px]">
                         {b.ticket ? `${b.ticket.ticket_code} (${b.ticket.status})` : '—'}
                       </td>
-                      <td className="p-3 text-right">
-                        {currentUser.is_finance_admin &&
-                          (b.status === 'CONFIRMED' || b.status === 'REFUND_PENDING') && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleRefundRequest(b)}
-                              className="inline-flex items-center gap-1 border border-[#891A20] px-2.5 py-1 text-[11px] font-medium text-[#891A20] hover:bg-[#891A20] hover:text-[#F3F2EE] cursor-pointer"
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              <span>Refund</span>
-                            </button>
-                          )}
-                      </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono">
+            <span>
+              Showing {bookings.length} of {bookingsTotal} booking(s) · Page {bookingsPage}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy || !bookingsHasPrev}
+                onClick={() => setBookingsPage((p) => Math.max(1, p - 1))}
+                className="border border-[#111111]/40 px-3 py-1 disabled:opacity-40 cursor-pointer"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={busy || !bookingsHasNext}
+                onClick={() => setBookingsPage((p) => p + 1)}
+                className="border border-[#111111]/40 px-3 py-1 disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -396,7 +467,11 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
       {tab === 'finance' && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="font-eyebrow text-[#111111]/70">POSTGRESQL AUTHORITATIVE LEDGER</p>
+            <p className="font-eyebrow text-[#111111]/70">
+              {isCoordinatorOnly
+                ? 'ASSIGNED EVENTS LEDGER (READ-ONLY)'
+                : 'POSTGRESQL AUTHORITATIVE LEDGER'}
+            </p>
             <div className="flex items-center gap-2">
               {currentUser.is_finance_admin && (
                 <button
@@ -432,14 +507,16 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                   <p className="mt-1 font-mono text-[22px] font-semibold">{finance.confirmed_count}</p>
                 </div>
                 <div className="border border-[#111111] bg-white/75 p-4">
-                  <span className="font-eyebrow text-[#891A20]">REFUND PENDING</span>
+                  <span className="font-eyebrow text-[#891A20]">PAYMENT UNCERTAIN</span>
                   <p className="mt-1 font-mono text-[22px] font-semibold text-[#891A20]">
-                    {finance.refund_pending_count}
+                    {finance.uncertain_count}
                   </p>
                 </div>
                 <div className="border border-[#111111] bg-white/75 p-4">
-                  <span className="font-eyebrow text-[#111111]/60">REFUNDED</span>
-                  <p className="mt-1 font-mono text-[22px] font-semibold">{finance.refunded_count}</p>
+                  <span className="font-eyebrow text-[#891A20]">MANUAL REVIEW</span>
+                  <p className="mt-1 font-mono text-[22px] font-semibold text-[#891A20]">
+                    {finance.manual_review_count}
+                  </p>
                 </div>
               </div>
 
@@ -470,6 +547,394 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                 </table>
               </div>
             </>
+          )}
+
+          {!isCoordinatorOnly && canAccessOutboxAndAudit && paymentHealth && (
+            <div className="space-y-4 border border-[#111111] bg-[#F3F2EE] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111111]/25 pb-2.5">
+                <div>
+                  <p className="font-eyebrow text-[#891A20]">
+                    OPS &amp; PAYMENT HEALTH MONITORING (ADMIN / FINANCE / TECH)
+                  </p>
+                  <p className="text-[11.5px] text-[#111111]/70">
+                    Read-only financial telemetry · Automated gateway capture verification &amp; reconciliation status.
+                  </p>
+                </div>
+                <span className="font-mono text-[10.5px] text-[#111111]/60">
+                  Checked {new Date(paymentHealth.timestamp).toLocaleTimeString()}
+                </span>
+              </div>
+
+              {paymentHealth.alerts.length > 0 ? (
+                <div className="space-y-2">
+                  {paymentHealth.alerts.map((alert) => {
+                    const isCritical = alert.severity === 'CRITICAL' || alert.severity === 'HIGH';
+                    return (
+                      <div
+                        key={alert.code}
+                        className={`flex items-start gap-2.5 border p-3 text-[12px] ${
+                          isCritical
+                            ? 'border-[#891A20] bg-[#891A20]/10 text-[#891A20]'
+                            : 'border-amber-700 bg-amber-50 text-amber-900'
+                        }`}
+                      >
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-eyebrow">
+                            [{alert.severity}] {alert.title}
+                          </p>
+                          <p className="mt-0.5 text-[11.5px] opacity-90">{alert.detail}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="border border-[#111111]/25 bg-white px-3 py-2 text-[12px] text-[#111111]/80">
+                  No critical payment, reconciliation, webhook, or outbox threshold alerts active.
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-[12px]">
+                <div className="border border-[#111111]/35 bg-white p-3">
+                  <span className="font-eyebrow text-[#111111]/60">AMBIGUOUS ORDERS</span>
+                  <p className="mt-1 font-mono text-[18px] font-semibold text-[#891A20]">
+                    {paymentHealth.ambiguous_order_attempts}
+                  </p>
+                </div>
+                <div className="border border-[#111111]/35 bg-white p-3">
+                  <span className="font-eyebrow text-[#111111]/60">AUTHORIZED UNCAPTURED</span>
+                  <p className="mt-1 font-mono text-[18px] font-semibold">
+                    {paymentHealth.authorized_payments.count}
+                  </p>
+                  <p className="font-mono text-[10px] text-[#111111]/65">
+                    {paymentHealth.authorized_payments.oldest_age_hours !== null
+                      ? `Oldest: ${paymentHealth.authorized_payments.oldest_age_hours}h`
+                      : 'None active'}
+                  </p>
+                </div>
+                <div className="border border-[#111111]/35 bg-white p-3">
+                  <span className="font-eyebrow text-[#111111]/60">UNCERTAIN &gt;10M</span>
+                  <p className="mt-1 font-mono text-[18px] font-semibold">
+                    {paymentHealth.stale_uncertain_bookings}
+                  </p>
+                  <p className="font-mono text-[10px] text-[#111111]/65">
+                    Total: {paymentHealth.uncertain_bookings}
+                  </p>
+                </div>
+                <div className="border border-[#111111]/35 bg-white p-3">
+                  <span className="font-eyebrow text-[#111111]/60">UNRESOLVED FIN EVENTS</span>
+                  <p className="mt-1 font-mono text-[18px] font-semibold text-[#891A20]">
+                    {paymentHealth.unresolved_financial_events}
+                  </p>
+                </div>
+                <div className="border border-[#111111]/35 bg-white p-3">
+                  <span className="font-eyebrow text-[#111111]/60">FAILED WEBHOOKS</span>
+                  <p className="mt-1 font-mono text-[18px] font-semibold text-[#891A20]">
+                    {paymentHealth.failed_webhooks.total_error_or_unprocessed}
+                  </p>
+                </div>
+                <div className="border border-[#111111]/35 bg-white p-3">
+                  <span className="font-eyebrow text-[#111111]/60">LAST CLEAN RECONCILE</span>
+                  <p className="mt-1 font-mono text-[13px] font-semibold">
+                    {paymentHealth.reconciliation.last_successful_run?.completed_at
+                      ? new Date(
+                          paymentHealth.reconciliation.last_successful_run.completed_at
+                        ).toLocaleTimeString()
+                      : 'Never'}
+                  </p>
+                  <p className="font-mono text-[10px] text-[#111111]/65">
+                    {paymentHealth.reconciliation.latest_error_run
+                      ? `Errs: ${paymentHealth.reconciliation.latest_error_run.error_count}`
+                      : 'No error runs'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 font-mono text-[10.5px] text-[#111111]/80">
+                <span>OUTBOX PENDING: {paymentHealth.outbox.pending}</span>
+                <span>· FAILED: {paymentHealth.outbox.failed}</span>
+                <span>· EXPIRED LEASES: {paymentHealth.outbox.expired_leases}</span>
+                <span>· EXHAUSTED RETRIES: {paymentHealth.outbox.exhausted_max_attempts}</span>
+              </div>
+
+              <div className="border-t border-[#111111]/20 pt-3 space-y-3">
+                <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setOpsInspectorTab('authorized')}
+                    className={`border px-2.5 py-1 cursor-pointer ${
+                      opsInspectorTab === 'authorized'
+                        ? 'border-[#111111] bg-[#111111] text-[#F3F2EE]'
+                        : 'border-[#111111]/35 bg-white'
+                    }`}
+                  >
+                    Authorized Payments ({authorizedPayments.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpsInspectorTab('attempts')}
+                    className={`border px-2.5 py-1 cursor-pointer ${
+                      opsInspectorTab === 'attempts'
+                        ? 'border-[#111111] bg-[#111111] text-[#F3F2EE]'
+                        : 'border-[#111111]/35 bg-white'
+                    }`}
+                  >
+                    Ambiguous Attempts ({ambiguousAttempts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpsInspectorTab('financial')}
+                    className={`border px-2.5 py-1 cursor-pointer ${
+                      opsInspectorTab === 'financial'
+                        ? 'border-[#111111] bg-[#111111] text-[#F3F2EE]'
+                        : 'border-[#111111]/35 bg-white'
+                    }`}
+                  >
+                    Financial Events ({financialEvents.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpsInspectorTab('webhooks')}
+                    className={`border px-2.5 py-1 cursor-pointer ${
+                      opsInspectorTab === 'webhooks'
+                        ? 'border-[#111111] bg-[#111111] text-[#F3F2EE]'
+                        : 'border-[#111111]/35 bg-white'
+                    }`}
+                  >
+                    Failed Webhooks ({failedWebhooks.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpsInspectorTab('runs')}
+                    className={`border px-2.5 py-1 cursor-pointer ${
+                      opsInspectorTab === 'runs'
+                        ? 'border-[#111111] bg-[#111111] text-[#F3F2EE]'
+                        : 'border-[#111111]/35 bg-white'
+                    }`}
+                  >
+                    Reconciliation Runs ({reconcileRuns.length})
+                  </button>
+                </div>
+
+                <div className="border border-[#111111]/30 bg-white overflow-x-auto max-h-[280px] overflow-y-auto text-[11.5px]">
+                  {opsInspectorTab === 'authorized' && (
+                    <table className="w-full text-left">
+                      <thead className="border-b border-[#111111]/20 bg-[#EAE8E1] font-eyebrow">
+                        <tr>
+                          <th className="p-2.5">REF</th>
+                          <th className="p-2.5">PAYMENT / ORDER</th>
+                          <th className="p-2.5">AMOUNT</th>
+                          <th className="p-2.5">GEN</th>
+                          <th className="p-2.5">AGE</th>
+                          <th className="p-2.5">72H DEADLINE</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111111]/10 font-mono">
+                        {authorizedPayments.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-3 text-[#111111]/60 font-sans">
+                              No uncaptured AUTHORIZED payments currently recorded.
+                            </td>
+                          </tr>
+                        ) : (
+                          authorizedPayments.map((p) => (
+                            <tr key={p.id}>
+                              <td className="p-2.5 font-semibold">{p.booking_ref}</td>
+                              <td className="p-2.5">
+                                {p.razorpay_payment_id || '—'} / {p.razorpay_order_id}
+                              </td>
+                              <td className="p-2.5">₹{p.amount_rupees}</td>
+                              <td className="p-2.5">
+                                {p.reservation_generation}/{p.booking_generation}
+                              </td>
+                              <td className="p-2.5">
+                                <span className={p.over_12h ? 'text-[#891A20] font-semibold' : ''}>
+                                  {p.age_hours}h
+                                </span>
+                              </td>
+                              <td className="p-2.5">
+                                <span
+                                  className={
+                                    p.approaching_72h_refund ? 'text-[#891A20] font-semibold' : ''
+                                  }
+                                >
+                                  {p.hours_until_72h_refund}h left
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  )}
+
+                  {opsInspectorTab === 'attempts' && (
+                    <table className="w-full text-left">
+                      <thead className="border-b border-[#111111]/20 bg-[#EAE8E1] font-eyebrow">
+                        <tr>
+                          <th className="p-2.5">REF</th>
+                          <th className="p-2.5">RECEIPT</th>
+                          <th className="p-2.5">GEN</th>
+                          <th className="p-2.5">RETRIES</th>
+                          <th className="p-2.5">CLASSIFICATION</th>
+                          <th className="p-2.5">UPDATED</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111111]/10 font-mono">
+                        {ambiguousAttempts.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-3 text-[#111111]/60 font-sans">
+                              No AMBIGUOUS order creation attempts pending.
+                            </td>
+                          </tr>
+                        ) : (
+                          ambiguousAttempts.map((a) => (
+                            <tr key={a.id}>
+                              <td className="p-2.5 font-semibold">{a.booking_ref}</td>
+                              <td className="p-2.5">{a.idempotency_key}</td>
+                              <td className="p-2.5">{a.reservation_generation}</td>
+                              <td className="p-2.5">{a.recovery_attempts}</td>
+                              <td className="p-2.5 text-[#891A20]">
+                                {a.last_error_classification || a.status}
+                              </td>
+                              <td className="p-2.5">
+                                {new Date(a.updated_at).toLocaleString()}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  )}
+
+                  {opsInspectorTab === 'financial' && (
+                    <table className="w-full text-left">
+                      <thead className="border-b border-[#111111]/20 bg-[#EAE8E1] font-eyebrow">
+                        <tr>
+                          <th className="p-2.5">EVENT</th>
+                          <th className="p-2.5">RESOLUTION</th>
+                          <th className="p-2.5">REF</th>
+                          <th className="p-2.5">ENTITY / PAY ID</th>
+                          <th className="p-2.5">SUMMARY</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111111]/10 font-mono">
+                        {financialEvents.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="p-3 text-[#111111]/60 font-sans">
+                              No gateway refund, dispute, or unresolved financial events recorded.
+                            </td>
+                          </tr>
+                        ) : (
+                          financialEvents.map((fe) => (
+                            <tr key={fe.id}>
+                              <td className="p-2.5 font-semibold">{fe.event_type}</td>
+                              <td
+                                className={`p-2.5 ${
+                                  fe.resolution_status === 'UNRESOLVED' ? 'text-[#891A20] font-semibold' : ''
+                                }`}
+                              >
+                                {fe.resolution_status}
+                              </td>
+                              <td className="p-2.5">{fe.booking_ref || '—'}</td>
+                              <td className="p-2.5">
+                                {fe.gateway_entity_id || fe.razorpay_payment_id || '—'}
+                              </td>
+                              <td className="p-2.5 font-sans">{fe.summary}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  )}
+
+                  {opsInspectorTab === 'webhooks' && (
+                    <table className="w-full text-left">
+                      <thead className="border-b border-[#111111]/20 bg-[#EAE8E1] font-eyebrow">
+                        <tr>
+                          <th className="p-2.5">EVENT TYPE</th>
+                          <th className="p-2.5">EVENT ID</th>
+                          <th className="p-2.5">PROCESSED</th>
+                          <th className="p-2.5">ERROR</th>
+                          <th className="p-2.5">RECEIVED</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111111]/10 font-mono">
+                        {failedWebhooks.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="p-3 text-[#111111]/60 font-sans">
+                              No failed or errored webhook deliveries recorded.
+                            </td>
+                          </tr>
+                        ) : (
+                          failedWebhooks.map((w) => (
+                            <tr key={w.id}>
+                              <td className="p-2.5 font-semibold">{w.event_type}</td>
+                              <td className="p-2.5">{w.event_id}</td>
+                              <td className="p-2.5">{w.processed ? 'YES' : 'NO'}</td>
+                              <td className="p-2.5 text-[#891A20] font-sans">
+                                {w.processing_error || 'Unprocessed'}
+                              </td>
+                              <td className="p-2.5">
+                                {w.received_at ? new Date(w.received_at).toLocaleString() : '—'}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  )}
+
+                  {opsInspectorTab === 'runs' && (
+                    <table className="w-full text-left">
+                      <thead className="border-b border-[#111111]/20 bg-[#EAE8E1] font-eyebrow">
+                        <tr>
+                          <th className="p-2.5">STARTED</th>
+                          <th className="p-2.5">TRIGGER</th>
+                          <th className="p-2.5">STATUS</th>
+                          <th className="p-2.5">CHECKED / CONFIRMED</th>
+                          <th className="p-2.5">ERRORS</th>
+                          <th className="p-2.5">DETAIL</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111111]/10 font-mono">
+                        {reconcileRuns.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-3 text-[#111111]/60 font-sans">
+                              No reconciliation runs recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          reconcileRuns.map((r) => (
+                            <tr key={r.id}>
+                              <td className="p-2.5">
+                                {r.started_at ? new Date(r.started_at).toLocaleString() : '—'}
+                              </td>
+                              <td className="p-2.5">{r.trigger}</td>
+                              <td
+                                className={`p-2.5 ${
+                                  r.status === 'FAILED' ? 'text-[#891A20] font-semibold' : ''
+                                }`}
+                              >
+                                {r.status}
+                              </td>
+                              <td className="p-2.5">
+                                {r.checked_count} / {r.confirmed_count}
+                              </td>
+                              <td className="p-2.5">{r.error_count}</td>
+                              <td className="p-2.5 font-sans">
+                                {r.last_error || r.error_classifications.join(', ') || 'OK'}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -536,28 +1001,90 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
               </tbody>
             </table>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono">
+            <span>
+              Showing {bookings.length} of {bookingsTotal} booking(s) · Page {bookingsPage}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy || !bookingsHasPrev}
+                onClick={() => setBookingsPage((p) => Math.max(1, p - 1))}
+                className="border border-[#111111]/40 px-3 py-1 disabled:opacity-40 cursor-pointer"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={busy || !bookingsHasNext}
+                onClick={() => setBookingsPage((p) => p + 1)}
+                className="border border-[#111111]/40 px-3 py-1 disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
       {tab === 'outbox' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="border border-[#111111]/40 bg-white/75 p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-[#891A20]" />
-                <span className="font-eyebrow">TRANSACTIONAL EMAIL OUTBOX</span>
+                <span className="font-eyebrow">TRANSACTIONAL EMAIL OUTBOX ({outboxTotal})</span>
               </div>
-              {currentUser.is_super_or_tech_admin && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleFlushOutbox}
-                  className="bg-[#111111] px-3 py-1 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+              <div className="flex items-center gap-2">
+                <select
+                  value={outboxStatusFilter}
+                  onChange={(e) => {
+                    setOutboxPage(1);
+                    setOutboxStatusFilter(e.target.value);
+                  }}
+                  className="border border-[#111111]/35 bg-white px-2 py-1 text-[11px]"
                 >
-                  Flush Pending
-                </button>
-              )}
+                  <option value="">All Statuses</option>
+                  <option value="PENDING">PENDING</option>
+                  <option value="PROCESSING">PROCESSING</option>
+                  <option value="SENT">SENT</option>
+                  <option value="FAILED">FAILED</option>
+                  <option value="EXPIRED">EXPIRED</option>
+                </select>
+                {currentUser.is_super_or_tech_admin && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleFlushOutbox}
+                    className="bg-[#111111] px-3 py-1 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+                  >
+                    Flush Pending
+                  </button>
+                )}
+              </div>
             </div>
+            {outboxCounts && (
+              <div className="flex flex-wrap gap-2 font-mono text-[10.5px] text-[#111111]/75 border-b border-[#111111]/15 pb-2">
+                <span>PENDING: {outboxCounts.pending}</span>
+                <span>· PROCESSING: {outboxCounts.processing}</span>
+                <span>· SENT: {outboxCounts.sent}</span>
+                <span className={outboxCounts.failed > 0 ? 'text-[#891A20] font-semibold' : ''}>
+                  · FAILED: {outboxCounts.failed}
+                </span>
+                <span>· EXPIRED: {outboxCounts.expired}</span>
+                {paymentHealth && (
+                  <>
+                    <span className={paymentHealth.outbox.expired_leases > 0 ? 'text-amber-800 font-semibold' : ''}>
+                      · EXPIRED LEASES: {paymentHealth.outbox.expired_leases}
+                    </span>
+                    <span className={paymentHealth.outbox.exhausted_max_attempts > 0 ? 'text-[#891A20] font-semibold' : ''}>
+                      · EXHAUSTED: {paymentHealth.outbox.exhausted_max_attempts}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="divide-y divide-[#111111]/15 max-h-[420px] overflow-y-auto">
               {outbox.map((item) => (
                 <div key={item.id} className="py-2 text-[11.5px]">
@@ -571,6 +1098,29 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                   {item.last_error && <p className="text-[#891A20] truncate">{item.last_error}</p>}
                 </div>
               ))}
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[#111111]/15 font-mono text-[11px]">
+              <span>
+                Page {outboxPage} · {outboxTotal} total
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy || !outboxHasPrev}
+                  onClick={() => setOutboxPage((p) => Math.max(1, p - 1))}
+                  className="border border-[#111111]/40 px-2.5 py-0.5 disabled:opacity-40 cursor-pointer"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !outboxHasNext}
+                  onClick={() => setOutboxPage((p) => p + 1)}
+                  className="border border-[#111111]/40 px-2.5 py-0.5 disabled:opacity-40 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           </div>
 
@@ -597,32 +1147,6 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
           </div>
         </div>
       )}
-
-      <ConfirmDialog
-        isOpen={Boolean(refundTarget)}
-        title="Process Booking Refund?"
-        description={
-          refundTarget
-            ? `This initiates a gateway refund of ₹${refundTarget.amount_rupees} for ${refundTarget.booking_ref} (${refundTarget.event.official_name}), revokes its QR ticket, and emails the participant.`
-            : ''
-        }
-        confirmLabel="Issue Refund"
-        variant="danger"
-        loading={refundBusy}
-        error={refundError}
-        reasonLabel="MANDATORY REFUND REASON"
-        reasonPlaceholder="e.g., Duplicate payment or organizer cancellation"
-        reasonValue={refundReason}
-        reasonRequired
-        onReasonChange={setRefundReason}
-        onConfirm={handleConfirmRefund}
-        onCancel={() => {
-          if (!refundBusy) {
-            setRefundTarget(null);
-            setRefundError('');
-          }
-        }}
-      />
 
       <ConfirmDialog
         isOpen={Boolean(pendingRoleChange)}

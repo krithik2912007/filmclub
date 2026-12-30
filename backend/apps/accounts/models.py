@@ -109,42 +109,93 @@ class OTPChallenge(models.Model):
         return f'{secrets.randbelow(1_000_000):06d}'
 
     @classmethod
-    def issue(cls, *, user, email: str, purpose: str) -> tuple['OTPChallenge', str]:
+    def issue(
+        cls,
+        *,
+        user,
+        email: str,
+        purpose: str,
+        enforce_cooldown: bool = False,
+    ) -> tuple['OTPChallenge', str]:
         normalized = email.strip().lower()
         raw_code = cls.generate_raw_code()
         now = timezone.now()
-        # Invalidate any prior unconsumed challenges for same email/purpose
-        cls.objects.filter(email=normalized, purpose=purpose, consumed_at__isnull=True).update(
-            consumed_at=now
-        )
-        challenge = cls.objects.create(
-            user=user,
-            email=normalized,
-            purpose=purpose,
-            code_hash=cls.hash_code(normalized, purpose, raw_code),
-            expires_at=now + timedelta(minutes=cls.EXPIRY_MINUTES),
-            last_sent_at=now,
-        )
-        return challenge, raw_code
+        with transaction.atomic():
+            if user is not None:
+                User.objects.select_for_update().filter(pk=user.pk).exists()
+            locked_challenges = list(
+                cls.objects.select_for_update()
+                .filter(email=normalized, purpose=purpose)
+                .order_by('-created_at')[:10]
+            )
+            if enforce_cooldown and locked_challenges:
+                latest = locked_challenges[0]
+                if (now - latest.last_sent_at) < timedelta(seconds=cls.RESEND_COOLDOWN_SECONDS):
+                    raise ValueError(
+                        f'Please wait {cls.RESEND_COOLDOWN_SECONDS} seconds before requesting another code.'
+                    )
+
+            # Invalidate any prior unconsumed challenges for same email/purpose
+            cls.objects.filter(email=normalized, purpose=purpose, consumed_at__isnull=True).update(
+                consumed_at=now
+            )
+            challenge = cls.objects.create(
+                user=user,
+                email=normalized,
+                purpose=purpose,
+                code_hash=cls.hash_code(normalized, purpose, raw_code),
+                expires_at=now + timedelta(minutes=cls.EXPIRY_MINUTES),
+                last_sent_at=now,
+            )
+            return challenge, raw_code
+
+    @classmethod
+    def verify_and_consume_for(cls, *, email: str, purpose: str, raw_code: str):
+        """Atomically lock, verify, and consume the latest active OTP challenge for email+purpose."""
+        normalized = email.strip().lower()
+        now = timezone.now()
+        with transaction.atomic():
+            challenge = (
+                cls.objects.select_for_update()
+                .filter(email=normalized, purpose=purpose, consumed_at__isnull=True)
+                .order_by('-created_at')
+                .first()
+            )
+            if not challenge:
+                return None
+            if challenge.verify_and_consume(raw_code):
+                return challenge.user
+            return None
 
     def verify_and_consume(self, raw_code: str) -> bool:
         now = timezone.now()
-        if self.consumed_at is not None or self.expires_at <= now or self.attempts >= self.MAX_ATTEMPTS:
+        with transaction.atomic():
+            locked = (
+                OTPChallenge.objects.select_for_update()
+                .filter(pk=self.pk)
+                .first()
+            )
+            if not locked:
+                return False
+            if locked.consumed_at is not None or locked.expires_at <= now or locked.attempts >= self.MAX_ATTEMPTS:
+                return False
+
+            expected = self.hash_code(locked.email, locked.purpose, raw_code)
+            if hmac.compare_digest(locked.code_hash, expected):
+                locked.consumed_at = now
+                locked.save(update_fields=['consumed_at'])
+                self.consumed_at = now
+                return True
+
+            locked.attempts += 1
+            update_fields = ['attempts']
+            if locked.attempts >= self.MAX_ATTEMPTS:
+                locked.consumed_at = now
+                update_fields.append('consumed_at')
+            locked.save(update_fields=update_fields)
+            self.attempts = locked.attempts
+            self.consumed_at = locked.consumed_at
             return False
-
-        expected = self.hash_code(self.email, self.purpose, raw_code)
-        if hmac.compare_digest(self.code_hash, expected):
-            self.consumed_at = now
-            self.save(update_fields=['consumed_at'])
-            return True
-
-        self.attempts += 1
-        update_fields = ['attempts']
-        if self.attempts >= self.MAX_ATTEMPTS:
-            self.consumed_at = now
-            update_fields.append('consumed_at')
-        self.save(update_fields=update_fields)
-        return False
 
 
 class PasswordResetToken(models.Model):

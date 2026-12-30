@@ -1,7 +1,8 @@
 from typing import Any
-from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
 
 from apps.audit.services import log_audit_event
 from apps.bookings.models import Booking
@@ -29,22 +30,28 @@ def issue_ticket_for_booking(booking: Booking) -> Ticket:
     if existing is not None:
         return existing
 
-    ticket_code = generate_ticket_code()
-    nonce = generate_ticket_nonce()
-    payload = build_qr_payload(
-        ticket_code=ticket_code,
-        booking_id=str(booking.id),
-        nonce=nonce,
-    )
-    try:
-        return Ticket.objects.create(
-            booking=booking,
+    for _attempt in range(2):
+        ticket_code = generate_ticket_code()
+        nonce = generate_ticket_nonce()
+        payload = build_qr_payload(
             ticket_code=ticket_code,
+            booking_id=str(booking.id),
             nonce=nonce,
-            token_hash=hash_qr_payload(payload),
         )
-    except IntegrityError:
-        return Ticket.objects.get(booking=booking)
+        try:
+            with transaction.atomic():
+                return Ticket.objects.create(
+                    booking=booking,
+                    ticket_code=ticket_code,
+                    nonce=nonce,
+                    token_hash=hash_qr_payload(payload),
+                )
+        except IntegrityError:
+            existing = Ticket.objects.filter(booking=booking).first()
+            if existing is not None:
+                return existing
+
+    raise IntegrityError('Failed to create unique ticket after retry.')
 
 
 def _find_ticket_id(*, qr_payload: str = '', ticket_code: str = '') -> tuple[Any | None, str]:
@@ -116,10 +123,15 @@ def lookup_ticket_for_checkin(
     qr_payload: str = '',
     ticket_code: str = '',
     event_slug: str = '',
+    allowed_event_ids: list[int] | None = None,
 ) -> dict[str, Any]:
-    """Read-only verification preview for gate volunteers before atomic admission."""
+    """Read-only verification preview for gate volunteers and scoped coordinators before atomic admission."""
     clean_gate_slug = (event_slug or '').strip()
     event_filter = _resolve_event_filter(clean_gate_slug)
+    if allowed_event_ids is not None and clean_gate_slug:
+        if event_filter is None or event_filter.id not in allowed_event_ids:
+            raise PermissionDenied('You are not assigned to manage check-in for this event.')
+
     if clean_gate_slug and event_filter is None:
         return {
             'found': False,
@@ -142,6 +154,9 @@ def lookup_ticket_for_checkin(
         .prefetch_related('booking__members')
         .get(pk=ticket_id)
     )
+    if allowed_event_ids is not None and ticket.booking.event_id not in allowed_event_ids:
+        raise PermissionDenied('You are not assigned to view or scan tickets for this event.')
+
     brief = _serialize_ticket_brief(ticket)
 
     if event_filter and ticket.booking.event_id != event_filter.id:
@@ -193,6 +208,7 @@ def admit_ticket_atomically(
     qr_payload: str = '',
     ticket_code: str = '',
     event_slug: str = '',
+    allowed_event_ids: list[int] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """
     Atomically verify and consume one QR ticket (whole team or individual) using FOR UPDATE locking.
@@ -200,6 +216,10 @@ def admit_ticket_atomically(
     """
     clean_gate_slug = (event_slug or '').strip()
     event_filter = _resolve_event_filter(clean_gate_slug)
+    if allowed_event_ids is not None and clean_gate_slug:
+        if event_filter is None or event_filter.id not in allowed_event_ids:
+            raise PermissionDenied('You are not assigned to admit attendees for this event.')
+
     ticket_id, scanned_ref = _find_ticket_id(qr_payload=qr_payload, ticket_code=ticket_code)
 
     if clean_gate_slug and event_filter is None:
@@ -250,6 +270,9 @@ def admit_ticket_atomically(
             .prefetch_related('booking__members')
             .get(pk=ticket_id)
         )
+        if allowed_event_ids is not None and ticket.booking.event_id not in allowed_event_ids:
+            raise PermissionDenied('You are not assigned to admit attendees for this event.')
+
         brief = _serialize_ticket_brief(ticket)
 
         if event_filter and ticket.booking.event_id != event_filter.id:
@@ -370,23 +393,81 @@ def admit_ticket_atomically(
         )
 
 
-def get_checkin_stats() -> dict[str, Any]:
-    events = (
-        Event.objects.filter(is_published=True)
-        .annotate(
-            confirmed_bookings=Count(
-                'bookings',
-                filter=Q(bookings__status=Booking.Status.CONFIRMED),
-                distinct=True,
-            ),
-            checked_in_tickets=Count(
-                'bookings__ticket',
-                filter=Q(bookings__ticket__status=Ticket.Status.USED),
-                distinct=True,
-            ),
+def get_checkin_stats(*, allowed_event_ids: list[int] | None = None) -> dict[str, Any]:
+    # Single SQL statement guarantees consistent MVCC snapshot across bookings, tickets, and members.
+    # Preserves existing scope (published events only, or coordinator-assigned events) and unified counting rules.
+    if allowed_event_ids is not None and len(allowed_event_ids) == 0:
+        return {'events': [], 'recent_logs': []}
+
+    event_filter_sql = ''
+    extra_params: list[Any] = []
+    if allowed_event_ids is not None:
+        placeholders = ','.join(['%s'] * len(allowed_event_ids))
+        event_filter_sql = f' AND e.id IN ({placeholders})'
+        extra_params.extend(allowed_event_ids)
+
+    sql = f"""
+        SELECT
+            e.slug,
+            e.official_name,
+            e.code,
+            COALESCE(stats.confirmed_bookings, 0) AS confirmed_bookings,
+            COALESCE(stats.checked_in_tickets, 0) AS checked_in_tickets,
+            COALESCE(stats.confirmed_participants, 0) AS confirmed_participants,
+            COALESCE(stats.checked_in_participants, 0) AS checked_in_participants
+        FROM events_event e
+        LEFT JOIN (
+            SELECT
+                bb.event_id,
+                COUNT(*) AS confirmed_bookings,
+                COUNT(*) FILTER (WHERE t.status = %s) AS checked_in_tickets,
+                COALESCE(SUM(
+                    CASE
+                        WHEN bb.booking_type = %s THEN 1
+                        ELSE GREATEST(1, COALESCE(bm.cnt, 0))
+                    END
+                ), 0) AS confirmed_participants,
+                COALESCE(SUM(
+                    CASE
+                        WHEN t.status = %s THEN
+                            CASE
+                                WHEN bb.booking_type = %s THEN 1
+                                ELSE GREATEST(1, COALESCE(bm.cnt, 0))
+                            END
+                        ELSE 0
+                    END
+                ), 0) AS checked_in_participants
+            FROM bookings_booking bb
+            LEFT JOIN tickets_ticket t ON t.booking_id = bb.id
+            LEFT JOIN (
+                SELECT booking_id, COUNT(*) AS cnt
+                FROM bookings_bookingmember
+                GROUP BY booking_id
+            ) bm ON bm.booking_id = bb.id
+            WHERE bb.status = %s
+            GROUP BY bb.event_id
+        ) stats ON stats.event_id = e.id
+        WHERE e.is_published = TRUE{event_filter_sql}
+        ORDER BY e.display_order, e.id
+    """
+    params = [
+        Ticket.Status.USED,
+        Event.RegistrationMode.INDIVIDUAL,
+        Ticket.Status.USED,
+        Event.RegistrationMode.INDIVIDUAL,
+        Booking.Status.CONFIRMED,
+        *extra_params,
+    ]
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+
+    logs_qs = CheckInLog.objects.select_related('scanner', 'ticket__booking__event', 'event_filter')
+    if allowed_event_ids is not None:
+        logs_qs = logs_qs.filter(
+            Q(ticket__booking__event_id__in=allowed_event_ids)
+            | Q(ticket__isnull=True, event_filter_id__in=allowed_event_ids)
         )
-        .order_by('display_order', 'id')
-    )
 
     recent_logs = [
         {
@@ -402,20 +483,30 @@ def get_checkin_stats() -> dict[str, Any]:
             ),
             'created_at': log.created_at,
         }
-        for log in CheckInLog.objects.select_related('scanner', 'ticket__booking__event', 'event_filter')[:20]
+        for log in logs_qs[:20]
     ]
 
     return {
         'events': [
             {
-                'slug': ev.slug,
-                'official_name': ev.official_name,
-                'code': ev.code,
-                'confirmed_bookings': ev.confirmed_bookings,
-                'checked_in_tickets': ev.checked_in_tickets,
-                'remaining': max(0, ev.confirmed_bookings - ev.checked_in_tickets),
+                'slug': slug,
+                'official_name': official_name,
+                'code': code,
+                'confirmed_bookings': int(confirmed_bookings),
+                'checked_in_tickets': int(checked_in_tickets),
+                'remaining': max(0, int(confirmed_bookings) - int(checked_in_tickets)),
+                'confirmed_participants': int(confirmed_participants),
+                'checked_in_participants': int(checked_in_participants),
             }
-            for ev in events
+            for (
+                slug,
+                official_name,
+                code,
+                confirmed_bookings,
+                checked_in_tickets,
+                confirmed_participants,
+                checked_in_participants,
+            ) in rows
         ],
         'recent_logs': recent_logs,
     }

@@ -37,6 +37,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware' if not DEBUG else 'django.middleware.common.CommonMiddleware',
+    'common.observability.RequestObservabilityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -127,6 +128,36 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 
+CACHE_DB_TABLE = os.environ.get('CACHE_DB_TABLE', 'django_cache').strip() or 'django_cache'
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': CACHE_DB_TABLE,
+        'OPTIONS': {
+            'MAX_ENTRIES': int(os.environ.get('CACHE_MAX_ENTRIES', '10000')),
+            'CULL_FREQUENCY': int(os.environ.get('CACHE_CULL_FREQUENCY', '4')),
+        },
+    },
+    'throttle_fallback': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'filmfest-throttle-fallback',
+        'OPTIONS': {
+            'MAX_ENTRIES': 5000,
+        },
+    },
+}
+
+_raw_num_proxies = os.environ.get('DRF_NUM_PROXIES', '').strip()
+DRF_NUM_PROXIES = int(_raw_num_proxies) if _raw_num_proxies.isdigit() else None
+
+THROTTLE_FAIL_CLOSED_SCOPES = frozenset({
+    'login',
+    'otp_send',
+    'otp_verify',
+    'password_reset',
+    'password_reset_confirm',
+})
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.SessionAuthentication',
@@ -136,6 +167,7 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'common.pagination.StandardPagination',
     'PAGE_SIZE': 50,
+    'NUM_PROXIES': DRF_NUM_PROXIES,
     'DEFAULT_THROTTLE_RATES': {
         'login': '10/min',
         'otp_send': '5/min',
@@ -145,6 +177,7 @@ REST_FRAMEWORK = {
         'admin_write': '60/min',
         'booking_create': '20/min',
         'payment_action': '30/min',
+        'payment_sync': '12/min',
         'checkin_scan': '120/min',
     },
 }
@@ -157,11 +190,24 @@ RAZORPAY_TEST_MODE_ONLY = os.environ.get('RAZORPAY_TEST_MODE_ONLY', 'false').low
 EMAIL_PROVIDER = os.environ.get('EMAIL_PROVIDER', 'console').strip().lower()
 EMAIL_PROVIDER_API_KEY = os.environ.get('EMAIL_PROVIDER_API_KEY', '').strip()
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@filmclubrec.edu').strip()
+EMAIL_ASYNC_DISPATCH_ONLY = os.environ.get('EMAIL_ASYNC_DISPATCH_ONLY', 'false').lower() == 'true'
+EMAIL_PROVIDER_TIMEOUT_SECONDS = float(os.environ.get('EMAIL_PROVIDER_TIMEOUT_SECONDS', '5.0'))
+INTERNAL_CRON_SECRET = os.environ.get('INTERNAL_CRON_SECRET', '').strip()
 EMAIL_ALLOWED_RECIPIENTS = [
     entry.strip().lower()
     for entry in os.environ.get('EMAIL_ALLOWED_RECIPIENTS', '').split(',')
     if entry.strip()
 ]
+OPS_ALERT_EMAILS = [
+    entry.strip().lower()
+    for entry in os.environ.get('OPS_ALERT_EMAILS', '').split(',')
+    if entry.strip()
+]
+OPS_ALERT_COOLDOWN_MINUTES = max(
+    1,
+    int(os.environ.get('OPS_ALERT_COOLDOWN_MINUTES', '30') or '30'),
+)
+OPS_DB_ALERT_STATE_FILE = os.environ.get('OPS_DB_ALERT_STATE_FILE', '').strip()
 APP_DISPLAY_NAME = os.environ.get('APP_DISPLAY_NAME', 'FILM FEST 2027').strip() or 'FILM FEST 2027'
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173').strip().rstrip('/')
 EMAIL_BACKEND = (
@@ -169,3 +215,47 @@ EMAIL_BACKEND = (
     if EMAIL_PROVIDER == 'console'
     else 'django.core.mail.backends.smtp.EmailBackend'
 )
+
+LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO').strip().upper() or 'INFO'
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {
+        'sensitive_redact': {
+            '()': 'common.observability.SensitiveDataFilter',
+        },
+    },
+    'formatters': {
+        'json': {
+            '()': 'common.observability.JsonLogFormatter',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'json',
+            'filters': ['sensitive_redact'],
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': LOG_LEVEL,
+    },
+    'loggers': {
+        'django.db.backends': {
+            'handlers': ['console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'django.request': {
+            'handlers': ['console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'filmfest': {
+            'handlers': ['console'],
+            'level': LOG_LEVEL,
+            'propagate': False,
+        },
+    },
+}

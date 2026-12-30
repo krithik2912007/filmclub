@@ -1,9 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, CheckCircle2, CreditCard, Film, Lock, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Edit3,
+  Film,
+  Lock,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  Trash2,
+} from 'lucide-react';
 import type { AuthUser, BookingMemberInput, BookingRecord, FestivalEvent } from '../types/api';
-import { createBooking, fetchMyBookings } from '../lib/api-client';
+import { createBooking, fetchMyBookings, resumeBooking, syncBookingPayment, updateBooking } from '../lib/api-client';
 import { payForBooking } from '../lib/razorpay';
+import {
+  deriveBookingRecoveryState,
+  formatMmSs,
+  getLiveRemainingSeconds,
+} from '../features/bookings/bookingRecovery';
 import { BluRayDisc } from './BluRayDisc';
 import { ConfirmDialog } from './ConfirmDialog';
 import { bookingToTicketPayload, TicketStub } from './TicketStub';
@@ -104,7 +122,13 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
   const [showBookingSummary, setShowBookingSummary] = useState(false);
   const [memberToRemoveIdx, setMemberToRemoveIdx] = useState<number | null>(null);
   const [paymentError, setPaymentError] = useState('');
+  const [syncNotice, setSyncNotice] = useState('');
   const [createdBooking, setCreatedBooking] = useState<BookingRecord | null>(null);
+  const [bookingFetchedAtMs, setBookingFetchedAtMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [resumingBooking, setResumingBooking] = useState(false);
+  const [syncingBooking, setSyncingBooking] = useState(false);
+  const [isEditingCreatedBooking, setIsEditingCreatedBooking] = useState(false);
 
   const targetScrollRef = useRef(0);
   const smoothScrollActiveRef = useRef(false);
@@ -138,11 +162,15 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
     setSpoolRender({ charge: 0, spinDeg: -14, liftPx: 0, scale: 1, leanDeg: 0 });
     setIsCollapsingNext(false);
     setCreatedBooking(null);
+    setIsEditingCreatedBooking(false);
+    setResumingBooking(false);
+    setSyncingBooking(false);
     setBookingError('');
     setFieldErrors({});
     setShowBookingSummary(false);
     setMemberToRemoveIdx(null);
     setPaymentError('');
+    setSyncNotice('');
     setSubmissionLink('');
     setTeamName('');
     setLeaderYear('');
@@ -154,10 +182,17 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
               b.event.slug === event.slug &&
               (b.status === 'CONFIRMED' ||
                 b.status === 'PENDING_PAYMENT' ||
+                b.status === 'PAYMENT_UNCERTAIN' ||
+                b.status === 'MANUAL_REVIEW_REQUIRED' ||
                 b.status === 'PAYMENT_FAILED' ||
-                b.status === 'REFUND_PENDING')
+                b.status === 'EXPIRED')
           );
-          if (existing) setCreatedBooking(existing);
+          if (existing) {
+            setCreatedBooking(existing);
+            const ts = Date.now();
+            setBookingFetchedAtMs(ts);
+            setNowMs(ts);
+          }
         })
         .catch(() => {
           // Non-fatal pre-check fallback
@@ -522,32 +557,164 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       event.registration_mode === 'INDIVIDUAL' ? [leaderMember] : [leaderMember, ...coMembers];
 
     try {
-      const booking = await createBooking({
-        event_slug: event.slug,
-        team_name: event.registration_mode === 'TEAM' ? teamName.trim() : '',
-        submission_link: submissionLink.trim(),
-        members: allMembers,
-      });
+      let booking: BookingRecord;
+      if (isEditingCreatedBooking && createdBooking) {
+        const updatePayload = {
+          team_name: event.registration_mode === 'TEAM' ? teamName.trim() : '',
+          submission_link: submissionLink.trim(),
+          members: allMembers,
+        };
+        const liveRemaining = getLiveRemainingSeconds(
+          createdBooking,
+          bookingFetchedAtMs,
+          Date.now()
+        );
+        const needsFreshHold =
+          createdBooking.status === 'EXPIRED' ||
+          createdBooking.status === 'PAYMENT_FAILED' ||
+          (createdBooking.status === 'PENDING_PAYMENT' && liveRemaining <= 0);
+        booking = needsFreshHold
+          ? await resumeBooking(createdBooking.id, updatePayload)
+          : await updateBooking(createdBooking.id, updatePayload);
+        setIsEditingCreatedBooking(false);
+      } else {
+        booking = await createBooking({
+          event_slug: event.slug,
+          team_name: event.registration_mode === 'TEAM' ? teamName.trim() : '',
+          submission_link: submissionLink.trim(),
+          members: allMembers,
+        });
+      }
       setPaymentError('');
       setShowBookingSummary(false);
       setCreatedBooking(booking);
+      const ts = Date.now();
+      setBookingFetchedAtMs(ts);
+      setNowMs(ts);
     } catch (err) {
-      setBookingError(err instanceof Error ? err.message : 'Booking creation failed.');
+      setBookingError(err instanceof Error ? err.message : 'Booking submission failed.');
       setShowBookingSummary(false);
     } finally {
       setSubmittingBooking(false);
     }
   };
 
-  const handlePayNow = async () => {
+  useEffect(() => {
+    if (createdBooking?.status !== 'PENDING_PAYMENT') return;
+    const timerId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timerId);
+  }, [createdBooking?.id, createdBooking?.status]);
+
+  const refreshCreatedBooking = async () => {
+    if (!currentUser) return;
+    try {
+      const list = await fetchMyBookings();
+      const latest = list.find(
+        (b) =>
+          (createdBooking && b.id === createdBooking.id) || b.event.slug === event.slug
+      );
+      if (latest) {
+        setCreatedBooking(latest);
+        const ts = Date.now();
+        setBookingFetchedAtMs(ts);
+        setNowMs(ts);
+      }
+    } catch {
+      // Non-fatal refresh error
+    }
+  };
+
+  const startEditingCreatedBooking = () => {
     if (!createdBooking) return;
+    const leader =
+      createdBooking.members.find((m) => m.is_leader) || createdBooking.members[0];
+    const extras = createdBooking.members.filter((m) => m !== leader);
+    setTeamName(createdBooking.team_name || '');
+    setSubmissionLink(createdBooking.submission_link || '');
+    setLeaderPhone(leader?.phone || '');
+    setLeaderCollege(leader?.college || '');
+    setLeaderDept(leader?.department || '');
+    setLeaderYear(leader?.year_of_study || '');
+    setCoMembers(
+      extras.map((m) => ({
+        full_name: m.full_name,
+        email: m.email,
+        phone: m.phone || '',
+        college: m.college || '',
+        department: m.department || '',
+        year_of_study: m.year_of_study || '',
+        role_in_team: m.role_in_team || 'Member',
+      }))
+    );
+    setBookingError('');
+    setFieldErrors({});
+    setShowBookingSummary(false);
+    setIsEditingCreatedBooking(true);
+  };
+
+  const handleResumeBooking = async () => {
+    if (!createdBooking || resumingBooking || syncingBooking) return;
     setPaymentError('');
+    setSyncNotice('');
+    setResumingBooking(true);
+    try {
+      const resumed = await resumeBooking(createdBooking.id);
+      setCreatedBooking(resumed);
+      const ts = Date.now();
+      setBookingFetchedAtMs(ts);
+      setNowMs(ts);
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Could not re-reserve seat.');
+      await refreshCreatedBooking();
+    } finally {
+      setResumingBooking(false);
+    }
+  };
+
+  const handleSyncBookingPayment = async () => {
+    if (!createdBooking || syncingBooking || payingBooking || resumingBooking) return;
+    setPaymentError('');
+    setSyncNotice('');
+    setSyncingBooking(true);
+    try {
+      const res = await syncBookingPayment(createdBooking.id);
+      setCreatedBooking(res.booking);
+      const ts = Date.now();
+      setBookingFetchedAtMs(ts);
+      setNowMs(ts);
+      setSyncNotice(res.message);
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error
+          ? err.message
+          : 'Could not check payment status right now. Do not attempt payment again until status refreshes.'
+      );
+      await refreshCreatedBooking();
+    } finally {
+      setSyncingBooking(false);
+    }
+  };
+
+  const handlePayNow = async () => {
+    if (!createdBooking || payingBooking || syncingBooking) return;
+    setPaymentError('');
+    setSyncNotice('');
     setPayingBooking(true);
     try {
       const updated = await payForBooking(createdBooking);
       setCreatedBooking(updated);
+      const ts = Date.now();
+      setBookingFetchedAtMs(ts);
+      setNowMs(ts);
     } catch (err) {
-      setPaymentError(err instanceof Error ? err.message : 'Payment verification failed.');
+      setPaymentError(
+        err instanceof Error
+          ? err.message
+          : 'Could not confirm payment status right now. Do not pay again — click Check Payment Status to verify.'
+      );
+      await refreshCreatedBooking();
     } finally {
       setPayingBooking(false);
     }
@@ -555,8 +722,16 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
 
   const feeUnit = event.registration_mode === 'INDIVIDUAL' ? 'per participant' : 'per team';
   const feeDisplay = event.fee_paise > 0 ? `₹${event.fee_rupees} ${feeUnit}` : 'Free';
+  const capUnitLabel =
+    event.capacity_unit === 'PARTICIPANTS' ? 'Participant Seats' : 'Bookings / Teams';
+  const remainingLabel =
+    event.remaining_capacity !== null && event.remaining_capacity !== undefined
+      ? ` (${event.remaining_capacity > 0 ? `${event.remaining_capacity} remaining` : 'Full'})`
+      : '';
   const seatsDisplay =
-    event.capacity !== null ? `${event.capacity} Seats Configured` : 'No Hard Cap Set (Pending Confirmation)';
+    event.capacity !== null
+      ? `${event.capacity} ${capUnitLabel}${remainingLabel}`
+      : 'No Hard Cap Set (Pending Confirmation)';
   const maxExtraMembers =
     event.registration_mode === 'INDIVIDUAL'
       ? 0
@@ -885,22 +1060,45 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                 Sign In / Verify Email OTP to Book →
               </button>
             </div>
-          ) : createdBooking ? (
+          ) : createdBooking && !isEditingCreatedBooking ? (
             (() => {
               const ticketPayload = bookingToTicketPayload(createdBooking);
+              const remainingSec = getLiveRemainingSeconds(
+                createdBooking,
+                bookingFetchedAtMs,
+                nowMs
+              );
+              const recovery = deriveBookingRecoveryState(createdBooking, remainingSec);
+
               return (
                 <div className="space-y-4 border border-[#111111] bg-[#F3F2EE] p-5">
                   {createdBooking.status === 'CONFIRMED' && ticketPayload ? (
-                    <TicketStub ticket={ticketPayload} />
+                    <>
+                      <div className="flex items-center gap-2 text-[#111111]">
+                        <CheckCircle2 className="h-4 w-4 text-[#891A20]" />
+                        <p className="font-eyebrow">{recovery.heading}</p>
+                      </div>
+                      <TicketStub ticket={ticketPayload} />
+                    </>
                   ) : (
                     <>
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-[#891A20]" />
-                        <p className="font-eyebrow text-[#111111]">
-                          {createdBooking.status === 'REFUND_PENDING'
-                            ? 'CAPACITY FILLED · REFUND PENDING'
-                            : `BOOKING SAVED · AWAITING PAYMENT (${createdBooking.status})`}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {recovery.uiState === 'VERIFICATION_IN_PROGRESS' ||
+                          recovery.uiState === 'MANUAL_REVIEW_REQUIRED' ||
+                          recovery.uiState === 'NEW_RESERVATION_REQUIRED' ? (
+                            <AlertTriangle className="h-4 w-4 text-[#891A20]" />
+                          ) : (
+                            <CheckCircle2 className="h-4 w-4 text-[#891A20]" />
+                          )}
+                          <p className="font-eyebrow text-[#111111]">{recovery.heading}</p>
+                        </div>
+                        {recovery.uiState === 'ACTIVE_HOLD' && (
+                          <span className="inline-flex items-center gap-1 border border-[#891A20]/40 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#891A20]">
+                            <Clock className="h-3 w-3" />
+                            <span>{formatMmSs(remainingSec)}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-baseline justify-between gap-2 border-y border-[#111111]/25 py-3">
                         <div>
@@ -965,12 +1163,22 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                           </p>
                         )}
                       </div>
-                      <p className="text-[12.5px] text-[#111111]/75">
-                        {createdBooking.status === 'REFUND_PENDING'
-                          ? 'All seats were confirmed before this payment cleared. Our finance team will process an automatic refund.'
-                          : `${createdBooking.members.length} participant(s) saved. Complete server-verified Razorpay checkout to confirm this booking and issue your single QR ticket.`}
+                      <p
+                        className={`text-[12.5px] ${
+                          recovery.uiState === 'VERIFICATION_IN_PROGRESS'
+                            ? 'border border-[#891A20]/35 bg-[#891A20]/5 p-3 font-medium text-[#111111]'
+                            : 'text-[#111111]/75'
+                        }`}
+                      >
+                        {recovery.guidance}
                       </p>
                     </>
+                  )}
+
+                  {syncNotice && (
+                    <p className="border border-[#111111]/35 bg-white px-3 py-2 text-[12px] text-[#111111]">
+                      {syncNotice}
+                    </p>
                   )}
 
                   {paymentError && (
@@ -980,11 +1188,10 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                   )}
 
                   <div className="flex flex-wrap items-center gap-3">
-                    {(createdBooking.status === 'PENDING_PAYMENT' ||
-                      createdBooking.status === 'PAYMENT_FAILED') && (
+                    {recovery.showPayButton && (
                       <button
                         type="button"
-                        disabled={payingBooking}
+                        disabled={payingBooking || resumingBooking || syncingBooking}
                         onClick={handlePayNow}
                         className="inline-flex items-center gap-2 bg-[#891A20] px-5 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#111111] transition-colors cursor-pointer disabled:opacity-50"
                       >
@@ -996,6 +1203,50 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                               ? 'Confirm Free Slot →'
                               : `Pay ₹${createdBooking.amount_rupees} Now →`}
                         </span>
+                      </button>
+                    )}
+
+                    {recovery.showCheckStatusButton && (
+                      <button
+                        type="button"
+                        disabled={syncingBooking || payingBooking || resumingBooking}
+                        onClick={handleSyncBookingPayment}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-[12px] font-medium uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50 ${
+                          recovery.uiState === 'VERIFICATION_IN_PROGRESS'
+                            ? 'bg-[#111111] text-[#F3F2EE] hover:bg-[#891A20]'
+                            : 'border border-[#111111] text-[#111111] hover:bg-[#111111]/5'
+                        }`}
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${syncingBooking ? 'animate-spin' : ''}`} />
+                        <span>{syncingBooking ? 'Checking Status...' : 'Check Payment Status'}</span>
+                      </button>
+                    )}
+
+                    {recovery.showResumeButton && (
+                      <button
+                        type="button"
+                        disabled={resumingBooking || payingBooking || syncingBooking}
+                        onClick={handleResumeBooking}
+                        className="inline-flex items-center gap-2 bg-[#891A20] px-5 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#111111] transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCw className="h-3.5 w-3.5" />
+                        <span>
+                          {resumingBooking
+                            ? 'Reserving Seat...'
+                            : 'Resume & Reserve Seat (7m 30s) →'}
+                        </span>
+                      </button>
+                    )}
+
+                    {recovery.canEditDetails && (
+                      <button
+                        type="button"
+                        disabled={payingBooking || resumingBooking || syncingBooking}
+                        onClick={startEditingCreatedBooking}
+                        className="inline-flex items-center gap-1.5 border border-[#111111] px-4 py-2.5 text-[12px] font-medium uppercase tracking-wider hover:bg-[#111111]/5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span>Edit Details</span>
                       </button>
                     )}
 
@@ -1085,13 +1336,31 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                   className="bg-[#891A20] px-6 py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#111111] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {submittingBooking
-                    ? 'Creating Booking...'
-                    : `Confirm & Proceed to Payment (₹${event.fee_rupees}) →`}
+                    ? isEditingCreatedBooking
+                      ? 'Saving Changes...'
+                      : 'Creating Booking...'
+                    : isEditingCreatedBooking
+                      ? 'Save Updated Details →'
+                      : `Confirm & Proceed to Payment (₹${event.fee_rupees}) →`}
                 </button>
               </div>
             </div>
           ) : (
             <form onSubmit={handleReviewSummary} noValidate className="space-y-5">
+              {isEditingCreatedBooking && createdBooking && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-[#891A20] bg-[#891A20]/10 px-3 py-2 text-[12px]">
+                  <span className="font-mono font-medium text-[#891A20]">
+                    EDITING SAVED BOOKING · {createdBooking.booking_ref}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingCreatedBooking(false)}
+                    className="underline text-[#111111] cursor-pointer"
+                  >
+                    Back to Booking Summary
+                  </button>
+                </div>
+              )}
               {event.registration_mode === 'TEAM' && (
                 <div>
                   <label className="block font-eyebrow text-[#111111]/70 mb-1.5">

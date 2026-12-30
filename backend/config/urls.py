@@ -4,11 +4,12 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path, re_path
 from django.views.static import serve
-from common.views import HealthCheckView
+from common.views import AdminOpsHealthView, HealthCheckView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/health/', HealthCheckView.as_view(), name='health-check'),
+    path('api/admin/ops/health/', AdminOpsHealthView.as_view(), name='admin-ops-health'),
     path('api/auth/', include('apps.accounts.urls')),
     path('api/', include('apps.accounts.admin_urls')),
     path('api/', include('apps.events.urls')),

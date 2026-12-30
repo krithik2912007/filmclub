@@ -9,6 +9,10 @@ class Event(models.Model):
         TEAM = 'TEAM', 'Team'
         INDIVIDUAL = 'INDIVIDUAL', 'Individual'
 
+    class CapacityUnit(models.TextChoices):
+        BOOKINGS = 'BOOKINGS', 'Bookings / Teams'
+        PARTICIPANTS = 'PARTICIPANTS', 'Participants / Seats'
+
     class FestivalDay(models.TextChoices):
         DAY_1 = 'DAY_1', 'Day 01 · Jan 22, 2027'
         DAY_2 = 'DAY_2', 'Day 02 · Jan 23, 2027'
@@ -51,7 +55,13 @@ class Event(models.Model):
     capacity = models.PositiveIntegerField(
         null=True,
         blank=True,
-        help_text='Maximum confirmed bookings/seats; leave blank if unconfirmed/unlimited.',
+        help_text='Maximum confirmed bookings or participants according to capacity_unit; leave blank if unlimited.',
+    )
+    capacity_unit = models.CharField(
+        max_length=16,
+        choices=CapacityUnit.choices,
+        default=CapacityUnit.BOOKINGS,
+        help_text='Whether capacity limits total bookings/teams (BOOKINGS) or total delegate seats (PARTICIPANTS).',
     )
     min_team_size = models.PositiveIntegerField(null=True, blank=True)
     max_team_size = models.PositiveIntegerField(null=True, blank=True)

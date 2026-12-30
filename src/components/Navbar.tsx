@@ -269,7 +269,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                             : 'text-[#111111] opacity-55 hover:opacity-95'
                         }`}
                       >
-                        <HoverLabel text={currentUser.role === 'FINANCE_ADMIN' ? 'Finance' : 'Admin'} />
+                        <HoverLabel
+                          text={
+                            currentUser.is_superuser || currentUser.is_staff || currentUser.is_super_or_tech_admin
+                              ? 'Admin'
+                              : currentUser.role === 'FINANCE_ADMIN'
+                                ? 'Finance'
+                                : currentUser.role === 'EVENT_COORDINATOR'
+                                  ? 'Coordinator'
+                                  : 'Admin'
+                          }
+                        />
                         {activeView === 'admin' && (
                           <motion.span
                             layoutId="nav-active-dot"

@@ -15,8 +15,8 @@ services:
     rootDir: backend
     branch: desktop-prologue-preview
     plan: free
-    buildCommand: pip install -r requirements/production.txt && python manage.py collectstatic --noinput
-    startCommand: python manage.py migrate --noinput && python manage.py seed_official_events && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60
+    buildCommand: pip install -r requirements/production.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60
     healthCheckPath: /api/health/
     envVars:
       - key: DJANGO_SETTINGS_MODULE

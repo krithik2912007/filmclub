@@ -37,6 +37,7 @@ export interface EventCoordinatorSummary {
 }
 
 export type RegistrationMode = 'TEAM' | 'INDIVIDUAL';
+export type CapacityUnit = 'BOOKINGS' | 'PARTICIPANTS';
 export type FestivalDay = 'DAY_1' | 'DAY_2' | 'UNSCHEDULED';
 export type DiscMotif = 'cinewars' | 'nalaiya' | 'script' | 'lens' | 'maven' | 'spoof';
 export type TitleFont = 'condensed' | 'bodoni' | 'syne' | 'serif' | 'grotesque' | 'stencil';
@@ -57,6 +58,12 @@ export interface FestivalEvent {
   fee_rupees: number;
   currency: string;
   capacity: number | null;
+  capacity_unit?: CapacityUnit;
+  remaining_capacity?: number | null;
+  occupied_bookings?: number;
+  occupied_participants?: number;
+  pending_bookings_count?: number;
+  pending_participants_count?: number;
   min_team_size: number | null;
   max_team_size: number | null;
   team_label: string;
@@ -141,19 +148,29 @@ export interface BookingCreateInput {
   members: BookingMemberInput[];
 }
 
+export interface BookingUpdateInput {
+  team_name?: string;
+  submission_link?: string;
+  members: BookingMemberInput[];
+}
+
+export interface BookingResumeInput {
+  team_name?: string;
+  submission_link?: string;
+  members?: BookingMemberInput[];
+}
+
 export interface BookingMember extends BookingMemberInput {
   id: number;
 }
 
 export type BookingStatus =
-  | 'DRAFT'
   | 'PENDING_PAYMENT'
+  | 'PAYMENT_UNCERTAIN'
   | 'CONFIRMED'
   | 'PAYMENT_FAILED'
-  | 'CANCELLED'
-  | 'REFUND_PENDING'
-  | 'REFUNDED'
-  | 'EXPIRED';
+  | 'EXPIRED'
+  | 'MANUAL_REVIEW_REQUIRED';
 
 export type TicketStatus = 'ACTIVE' | 'USED' | 'REVOKED';
 
@@ -178,10 +195,23 @@ export interface BookingRecord {
   currency: string;
   submission_link: string;
   reservation_expires_at: string | null;
+  remaining_seconds?: number;
+  has_unresolved_payment?: boolean;
+  has_authorized_payment?: boolean;
+  can_resume?: boolean;
   confirmed_at: string | null;
   created_at: string;
   members: BookingMember[];
   ticket: TicketRecord | null;
+}
+
+export interface BookingPaymentSyncResponse {
+  sync_outcome: BookingStatus;
+  gateway_checked: boolean;
+  gateway_reachable: boolean;
+  gateway_payment_state: string;
+  message: string;
+  booking: BookingRecord;
 }
 
 export interface CheckInMemberBrief {
@@ -236,6 +266,8 @@ export interface CheckInStatsResponse {
     confirmed_bookings: number;
     checked_in_tickets: number;
     remaining: number;
+    confirmed_participants?: number;
+    checked_in_participants?: number;
   }>;
   recent_logs: Array<{
     id: number;
@@ -251,21 +283,22 @@ export interface CheckInStatsResponse {
 export interface FinanceSummaryResponse {
   total_revenue_paise: number;
   total_revenue_rupees: number;
-  refunded_paise: number;
-  refund_pending_paise: number;
+  manual_review_paise: number;
   confirmed_count: number;
   pending_count: number;
-  refund_pending_count: number;
-  refunded_count: number;
+  uncertain_count: number;
+  manual_review_count: number;
   events: Array<{
     slug: string;
     official_name: string;
     registration_mode: RegistrationMode;
     capacity: number | null;
+    capacity_unit?: 'BOOKINGS' | 'PARTICIPANTS';
     fee_rupees: number;
     confirmed_count: number;
     revenue_rupees: number;
-    refund_pending_count: number;
+    manual_review_count: number;
+    uncertain_count: number;
   }>;
 }
 
@@ -274,13 +307,34 @@ export interface EmailOutboxItem {
   recipient_email: string;
   subject: string;
   template_key: string;
+  dedupe_key?: string;
   booking_ref: string;
-  status: 'PENDING' | 'SENT' | 'FAILED';
+  status: 'PENDING' | 'PROCESSING' | 'SENT' | 'FAILED' | 'EXPIRED';
   attempts: number;
+  max_attempts?: number;
+  next_retry_at?: string | null;
+  locked_until?: string | null;
   last_error: string;
   provider_message_id: string;
   sent_at: string | null;
   created_at: string;
+}
+
+export interface PaginatedResponse<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+export interface EmailOutboxPaginatedResponse extends PaginatedResponse<EmailOutboxItem> {
+  counts?: {
+    pending: number;
+    processing: number;
+    sent: number;
+    failed: number;
+    expired: number;
+  };
 }
 
 export interface AuditLogItem {
@@ -303,9 +357,149 @@ export interface RazorpayOrderPayload {
   booking_ref: string;
   event_name: string;
   reservation_expires_at: string | null;
+  remaining_seconds?: number;
   prefill: {
     name: string;
     email: string;
     contact: string;
   };
+}
+
+export interface PaymentHealthAlert {
+  code: string;
+  severity: 'CRITICAL' | 'HIGH' | 'WARNING';
+  title: string;
+  detail: string;
+  count: number;
+}
+
+export interface ReconciliationRunRecord {
+  id: string;
+  trigger: string;
+  status: string;
+  worker_id: string;
+  older_than_minutes: number;
+  max_bookings: number;
+  started_at: string | null;
+  completed_at: string | null;
+  checked_count: number;
+  confirmed_count: number;
+  manual_review_count: number;
+  uncertain_count: number;
+  expired_count: number;
+  recovered_orders_count: number;
+  error_count: number;
+  error_classifications: string[];
+  last_error: string;
+}
+
+export interface PaymentHealthResponse {
+  timestamp: string;
+  outbox: {
+    pending: number;
+    processing: number;
+    sent: number;
+    failed: number;
+    expired: number;
+    expired_leases: number;
+    due_retries: number;
+    exhausted_max_attempts: number;
+  };
+  stale_pending_bookings: number;
+  uncertain_bookings: number;
+  stale_uncertain_bookings: number;
+  manual_review_bookings: number;
+  ambiguous_order_attempts: number;
+  unresolved_financial_events: number;
+  authorized_payments: {
+    count: number;
+    over_12h_count: number;
+    approaching_72h_count: number;
+    oldest_created_at: string | null;
+    oldest_age_hours: number | null;
+  };
+  failed_webhooks: {
+    total_error_or_unprocessed: number;
+    unprocessed_count: number;
+  };
+  reconciliation: {
+    active_registration: boolean;
+    stale_over_15m: boolean;
+    minutes_since_last_success: number | null;
+    last_successful_run: ReconciliationRunRecord | null;
+    latest_run: ReconciliationRunRecord | null;
+    latest_error_run: ReconciliationRunRecord | null;
+  };
+  alerts: PaymentHealthAlert[];
+}
+
+export interface AuthorizedPaymentRecord {
+  id: string;
+  booking_id: string;
+  booking_ref: string;
+  booking_status: string;
+  event_slug: string;
+  event_official_name: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  amount_paise: number;
+  amount_rupees: number;
+  currency: string;
+  reservation_generation: number;
+  booking_generation: number;
+  created_at: string;
+  age_hours: number;
+  hours_until_72h_refund: number;
+  over_12h: boolean;
+  approaching_72h_refund: boolean;
+}
+
+export interface PaymentOrderAttemptRecord {
+  id: string;
+  booking_id: string;
+  booking_ref: string;
+  event_slug: string;
+  event_official_name: string;
+  reservation_generation: number;
+  idempotency_key: string;
+  status: string;
+  razorpay_order_id: string;
+  amount_paise: number;
+  currency: string;
+  recovery_attempts: number;
+  last_error_classification: string;
+  error_message: string;
+  last_recovery_at: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinancialEventRecord {
+  id: string;
+  external_event_id: string;
+  event_type: string;
+  resolution_status: string;
+  gateway_entity_id: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  amount_paise: number | null;
+  currency: string;
+  booking_id: string | null;
+  booking_ref: string;
+  payment_id: string | null;
+  payment_status_snapshot: string;
+  summary: string;
+  raw_metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface FailedWebhookRecord {
+  id: number;
+  event_id: string;
+  event_type: string;
+  processed: boolean;
+  processing_error: string;
+  received_at: string | null;
+  processed_at: string | null;
 }

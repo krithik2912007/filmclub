@@ -13,14 +13,12 @@ def generate_booking_ref() -> str:
 
 class Booking(models.Model):
     class Status(models.TextChoices):
-        DRAFT = 'DRAFT', 'Draft'
         PENDING_PAYMENT = 'PENDING_PAYMENT', 'Pending Payment'
+        PAYMENT_UNCERTAIN = 'PAYMENT_UNCERTAIN', 'Payment Processing / Uncertain'
         CONFIRMED = 'CONFIRMED', 'Confirmed'
         PAYMENT_FAILED = 'PAYMENT_FAILED', 'Payment Failed'
-        CANCELLED = 'CANCELLED', 'Cancelled'
-        REFUND_PENDING = 'REFUND_PENDING', 'Refund Pending'
-        REFUNDED = 'REFUNDED', 'Refunded'
         EXPIRED = 'EXPIRED', 'Expired'
+        MANUAL_REVIEW_REQUIRED = 'MANUAL_REVIEW_REQUIRED', 'Manual Review Required'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     booking_ref = models.CharField(max_length=24, unique=True, default=generate_booking_ref)
@@ -41,6 +39,7 @@ class Booking(models.Model):
         choices=Status.choices,
         default=Status.PENDING_PAYMENT,
     )
+    reservation_generation = models.PositiveIntegerField(default=1)
     amount_paise = models.PositiveIntegerField()
     currency = models.CharField(max_length=8, default='INR')
     submission_link = models.URLField(blank=True, default='')
@@ -52,7 +51,7 @@ class Booking(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [
-            models.Index(fields=['event', 'status']),
+            models.Index(fields=['event', 'status', 'reservation_expires_at']),
             models.Index(fields=['leader', 'status']),
             models.Index(fields=['booking_ref']),
             models.Index(fields=['reservation_expires_at']),
@@ -60,7 +59,7 @@ class Booking(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['event', 'leader'],
-                condition=Q(status__in=['PENDING_PAYMENT', 'CONFIRMED']),
+                condition=Q(status__in=['PENDING_PAYMENT', 'PAYMENT_UNCERTAIN', 'CONFIRMED']),
                 name='unique_active_booking_per_leader_event',
             ),
         ]
@@ -98,6 +97,9 @@ class BookingMember(models.Model):
 
     class Meta:
         ordering = ['-is_leader', 'id']
+        indexes = [
+            models.Index(fields=['email']),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=['booking', 'email'],

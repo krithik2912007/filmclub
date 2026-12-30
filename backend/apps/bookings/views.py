@@ -1,18 +1,31 @@
 import csv
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from common.permissions import IsAnyOperationsAdmin
-from .models import Booking
-from .serializers import BookingCreateSerializer, BookingSerializer
-from .services import BookingConflictError, create_booking_with_members
+from apps.events.models import Event
+from common.permissions import IsAnyOperationsAdmin, is_coordinator_only
+from common.throttling import ResilientScopedRateThrottle
+from .models import Booking, BookingMember
+from .serializers import (
+    AdminBookingSerializer,
+    BookingCreateSerializer,
+    BookingResumeSerializer,
+    BookingSerializer,
+    BookingUpdateSerializer,
+    annotate_booking_payment_flags,
+)
+from .services import (
+    BookingConflictError,
+    create_booking_with_members,
+    resume_booking_reservation,
+    update_unpaid_booking,
+)
 
 
 def _safe_csv_cell(value: object) -> str:
@@ -24,7 +37,7 @@ def _safe_csv_cell(value: object) -> str:
 
 class BookingCreateView(APIView):
     permission_classes = [IsAuthenticated]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'booking_create'
 
     def post(self, request):
@@ -42,7 +55,10 @@ class BookingCreateView(APIView):
         except BookingConflictError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
 
-        booking = Booking.objects.select_related('event').prefetch_related('members').get(pk=booking.pk)
+        booking = annotate_booking_payment_flags(
+            Booking.objects.select_related('event')
+            .prefetch_related('members', 'event__assigned_coordinators')
+        ).get(pk=booking.pk)
         return Response(
             BookingSerializer(booking, context={'request': request}).data,
             status=status.HTTP_201_CREATED,
@@ -55,89 +71,202 @@ class MyBookingsListView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return (
+        return annotate_booking_payment_flags(
             Booking.objects.filter(leader=self.request.user)
             .select_related('event', 'ticket')
-            .prefetch_related('members')
+            .prefetch_related('members', 'event__assigned_coordinators')
             .order_by('-created_at')
         )
 
 
-class MyBookingDetailView(generics.RetrieveAPIView):
+class MyBookingDetailView(generics.RetrieveUpdateAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = BookingSerializer
     lookup_field = 'id'
+    http_method_names = ['get', 'patch', 'head', 'options']
 
     def get_queryset(self):
-        return (
+        return annotate_booking_payment_flags(
             Booking.objects.filter(leader=self.request.user)
             .select_related('event', 'ticket')
-            .prefetch_related('members')
+            .prefetch_related('members', 'event__assigned_coordinators')
         )
 
+    def patch(self, request, *args, **kwargs):
+        return self.partial_update(request, *args, **kwargs)
 
-class MyBookingCancelView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, id):
-        booking = get_object_or_404(Booking, id=id, leader=request.user)
-        if booking.status not in {Booking.Status.PENDING_PAYMENT, Booking.Status.PAYMENT_FAILED}:
-            return Response(
-                {'detail': 'Only pending or failed-payment bookings can be cancelled directly.'},
-                status=status.HTTP_400_BAD_REQUEST,
+    def update(self, request, *args, **kwargs):
+        self.get_object()
+        serializer = BookingUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            booking = update_unpaid_booking(
+                booking_id=kwargs['id'],
+                user=request.user,
+                team_name=serializer.validated_data['team_name'],
+                submission_link=serializer.validated_data['submission_link'],
+                members_data=serializer.validated_data['members'],
             )
-        booking.status = Booking.Status.CANCELLED
-        booking.reservation_expires_at = timezone.now()
-        booking.save(update_fields=['status', 'reservation_expires_at', 'updated_at'])
-        booking = Booking.objects.select_related('event', 'ticket').prefetch_related('members').get(pk=booking.pk)
+        except BookingConflictError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(BookingSerializer(booking, context={'request': request}).data)
 
 
-def _filtered_admin_bookings_qs(request):
-    qs = (
-        Booking.objects.select_related('event', 'leader', 'ticket')
-        .prefetch_related('members', 'payments')
-        .order_by('-created_at')
+class MyBookingSyncPaymentView(APIView):
+    """
+    Rate-limited participant self-reconciliation endpoint (`POST /api/bookings/<id>/sync-payment/`).
+    Recovers captured/authorized/ambiguous gateway states truthfully without creating new orders.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'payment_sync'
+
+    def post(self, request, id):
+        from apps.payments.services import sync_booking_payment_status
+
+        result = sync_booking_payment_status(booking_id=id, user=request.user)
+        serialized_booking = BookingSerializer(result['booking'], context={'request': request}).data
+        if result.get('ineligible'):
+            return Response(
+                {
+                    'detail': result['message'],
+                    'sync_outcome': result['sync_outcome'],
+                    'gateway_checked': result['gateway_checked'],
+                    'gateway_reachable': result['gateway_reachable'],
+                    'gateway_payment_state': result['gateway_payment_state'],
+                    'booking': serialized_booking,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(
+            {
+                'sync_outcome': result['sync_outcome'],
+                'gateway_checked': result['gateway_checked'],
+                'gateway_reachable': result['gateway_reachable'],
+                'gateway_payment_state': result['gateway_payment_state'],
+                'message': result['message'],
+                'booking': serialized_booking,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class MyBookingResumeView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'booking_create'
+
+    def post(self, request, id):
+        serializer = BookingResumeSerializer(data=request.data or {})
+        serializer.is_valid(raise_exception=True)
+        try:
+            booking = resume_booking_reservation(
+                booking_id=id,
+                user=request.user,
+                team_name=serializer.validated_data.get('team_name'),
+                submission_link=serializer.validated_data.get('submission_link'),
+                members_data=serializer.validated_data.get('members'),
+            )
+        except BookingConflictError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(BookingSerializer(booking, context={'request': request}).data)
+
+
+class MyBookingSyncPaymentView(APIView):
+    """
+    Rate-limited participant self-reconciliation endpoint (`POST /api/bookings/<id>/sync-payment/`).
+    Recovers captured/authorized/ambiguous gateway states truthfully without creating new orders.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'payment_sync'
+
+    def post(self, request, id):
+        from apps.payments.services import sync_booking_payment_status
+
+        result = sync_booking_payment_status(booking_id=id, user=request.user)
+        serialized_booking = BookingSerializer(result['booking'], context={'request': request}).data
+        if result.get('ineligible'):
+            return Response(
+                {
+                    'detail': result['message'],
+                    'sync_outcome': result['sync_outcome'],
+                    'gateway_checked': result['gateway_checked'],
+                    'gateway_reachable': result['gateway_reachable'],
+                    'gateway_payment_state': result['gateway_payment_state'],
+                    'booking': serialized_booking,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(
+            {
+                'sync_outcome': result['sync_outcome'],
+                'gateway_checked': result['gateway_checked'],
+                'gateway_reachable': result['gateway_reachable'],
+                'gateway_payment_state': result['gateway_payment_state'],
+                'message': result['message'],
+                'booking': serialized_booking,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _filtered_admin_bookings_qs(request, *, prefetch_payments: bool = False):
+    qs = annotate_booking_payment_flags(
+        Booking.objects.select_related('event', 'ticket').order_by('-created_at')
     )
+    if prefetch_payments:
+        qs = qs.select_related('leader').prefetch_related('members', 'payments')
+    else:
+        qs = qs.prefetch_related('members')
+
     user = request.user
-    if (
-        getattr(user, 'role', '') == 'EVENT_COORDINATOR'
-        and not user.is_superuser
-        and not user.is_staff
-    ):
-        qs = qs.filter(event__assigned_coordinators=user)
     event_slug = (request.query_params.get('event_slug') or '').strip()
     status_filter = (request.query_params.get('status') or '').strip()
     q = (request.query_params.get('q') or '').strip()
+
+    if is_coordinator_only(user):
+        assigned_sq = Event.assigned_coordinators.through.objects.filter(
+            event_id=OuterRef('event_id'),
+            user_id=user.pk,
+        )
+        qs = qs.filter(Exists(assigned_sq))
+        if event_slug and not Event.objects.filter(slug=event_slug, assigned_coordinators=user).exists():
+            raise PermissionDenied('You do not have access to bookings for this event.')
 
     if event_slug:
         qs = qs.filter(event__slug=event_slug)
     if status_filter:
         qs = qs.filter(status=status_filter)
     if q:
+        member_match = BookingMember.objects.filter(
+            booking_id=OuterRef('pk'),
+            full_name__icontains=q,
+        )
         qs = qs.filter(
             Q(booking_ref__icontains=q)
             | Q(team_name__icontains=q)
             | Q(leader__email__icontains=q)
-            | Q(members__full_name__icontains=q)
-        ).distinct()
+            | Exists(member_match)
+        )
     return qs
 
 
 class AdminBookingListView(generics.ListAPIView):
     permission_classes = [IsAnyOperationsAdmin]
-    serializer_class = BookingSerializer
-    pagination_class = None
+    serializer_class = AdminBookingSerializer
 
     def get_queryset(self):
-        return _filtered_admin_bookings_qs(self.request)[:200]
+        return _filtered_admin_bookings_qs(self.request, prefetch_payments=False)
 
 
 class AdminBookingExportCSVView(APIView):
     permission_classes = [IsAnyOperationsAdmin]
 
     def get(self, request):
-        bookings = _filtered_admin_bookings_qs(request)
+        bookings = _filtered_admin_bookings_qs(request, prefetch_payments=True)
         response = HttpResponse(content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = 'attachment; filename="filmfest2027-bookings.csv"'
 

@@ -1,20 +1,22 @@
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 from rest_framework import generics, status, viewsets
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.audit.services import log_audit_event
-from common.permissions import IsEventAdmin
+from apps.bookings.services import annotate_event_occupancy
+from common.permissions import IsEventAdmin, IsSuperOrTechAdmin, is_coordinator_only
+from common.throttling import ResilientScopedRateThrottle
 
 from .models import Event
 from .serializers import EventAdminSerializer, EventPublicSerializer
 
 User = get_user_model()
+PUBLIC_BROWSER_CACHE_CONTROL = 'private, max-age=15, stale-while-revalidate=30'
 
 
 class PublicEventListView(generics.ListAPIView):
@@ -26,10 +28,17 @@ class PublicEventListView(generics.ListAPIView):
 
     def get_queryset(self):
         return (
-            Event.objects.filter(is_published=True)
-            .prefetch_related('assigned_coordinators')
+            annotate_event_occupancy(
+                Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators')
+            )
             .order_by('display_order', 'id')
         )
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        resp = super().finalize_response(request, response, *args, **kwargs)
+        if resp.status_code == 200:
+            resp['Cache-Control'] = PUBLIC_BROWSER_CACHE_CONTROL
+        return resp
 
 
 class PublicEventDetailView(generics.RetrieveAPIView):
@@ -40,7 +49,15 @@ class PublicEventDetailView(generics.RetrieveAPIView):
     lookup_field = 'slug'
 
     def get_queryset(self):
-        return Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators')
+        return annotate_event_occupancy(
+            Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators')
+        )
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        resp = super().finalize_response(request, response, *args, **kwargs)
+        if resp.status_code == 200:
+            resp['Cache-Control'] = PUBLIC_BROWSER_CACHE_CONTROL
+        return resp
 
 
 class PublicScheduleView(APIView):
@@ -50,35 +67,41 @@ class PublicScheduleView(APIView):
 
     def get(self, request):
         published_slots = (
-            Event.objects.filter(
-                is_published=True,
-                is_schedule_published=True,
+            annotate_event_occupancy(
+                Event.objects.filter(
+                    is_published=True,
+                    is_schedule_published=True,
+                )
+                .exclude(day=Event.FestivalDay.UNSCHEDULED)
+                .prefetch_related('assigned_coordinators')
             )
-            .exclude(day=Event.FestivalDay.UNSCHEDULED)
-            .prefetch_related('assigned_coordinators')
             .order_by('day', 'start_at', 'display_order')
         )
 
         pending_events = (
-            Event.objects.filter(
-                is_published=True,
-                is_schedule_published=False,
+            annotate_event_occupancy(
+                Event.objects.filter(
+                    is_published=True,
+                    is_schedule_published=False,
+                )
+                .prefetch_related('assigned_coordinators')
             )
-            .prefetch_related('assigned_coordinators')
             .order_by('display_order', 'id')
         )
 
         serializer_ctx = {'request': request}
-        return Response({
+        response = Response({
             'scheduled': EventPublicSerializer(published_slots, many=True, context=serializer_ctx).data,
             'pending_confirmation': EventPublicSerializer(pending_events, many=True, context=serializer_ctx).data,
         })
+        response['Cache-Control'] = PUBLIC_BROWSER_CACHE_CONTROL
+        return response
 
 
 class AdminCoordinatorListView(APIView):
-    """Return active EVENT_COORDINATOR users for coordinator assignment dropdowns."""
+    """Return active EVENT_COORDINATOR users for Super/Tech Admin assignment dropdowns."""
 
-    permission_classes = [IsEventAdmin]
+    permission_classes = [IsSuperOrTechAdmin]
 
     def get(self, request):
         q = (request.query_params.get('q') or '').strip()
@@ -101,30 +124,20 @@ class AdminEventViewSet(viewsets.ModelViewSet):
     serializer_class = EventAdminSerializer
     permission_classes = [IsEventAdmin]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'admin_write'
     pagination_class = None
 
     def get_queryset(self):
-        qs = Event.objects.prefetch_related('assigned_coordinators').order_by('display_order', 'id')
-        user = self.request.user
-        if (
-            getattr(user, 'role', '') == 'EVENT_COORDINATOR'
-            and not user.is_superuser
-            and not user.is_staff
-        ):
-            qs = qs.filter(assigned_coordinators=user)
+        qs = annotate_event_occupancy(
+            Event.objects.prefetch_related('assigned_coordinators')
+        ).order_by('display_order', 'id')
+        if is_coordinator_only(self.request.user):
+            qs = qs.filter(assigned_coordinators=self.request.user)
         return qs
 
-    def _is_coordinator_only(self, user) -> bool:
-        return (
-            getattr(user, 'role', '') == 'EVENT_COORDINATOR'
-            and not user.is_superuser
-            and not user.is_staff
-        )
-
     def perform_create(self, serializer):
-        if self._is_coordinator_only(self.request.user):
+        if is_coordinator_only(self.request.user):
             raise PermissionDenied('Event coordinators cannot create new festival events.')
         event = serializer.save()
         log_audit_event(
@@ -153,12 +166,21 @@ class AdminEventViewSet(viewsets.ModelViewSet):
         )
 
     def destroy(self, request, *args, **kwargs):
-        if self._is_coordinator_only(request.user):
-            raise PermissionDenied('Event coordinators cannot delete festival events.')
         instance = self.get_object()
         event_id = instance.id
         slug = instance.slug
-        response = super().destroy(request, *args, **kwargs)
+        try:
+            response = super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {
+                    'detail': (
+                        'Cannot delete an event with existing bookings. '
+                        'Unpublish it or close registrations instead.'
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         if response.status_code == status.HTTP_204_NO_CONTENT:
             log_audit_event(
                 actor=request.user,

@@ -211,10 +211,39 @@ export function App() {
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col justify-between overflow-hidden bg-[#F3F2EE] text-[#111111]">
+      {activeView === 'events' && !loading && !loadError && activeEvent && (
+        <div
+          className={`pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-500 ${
+            showPrologue && !prologueRevealingStage ? 'opacity-0' : 'opacity-100'
+          }`}
+          aria-hidden="true"
+        >
+          <img
+            src="/stage-bg.webp"
+            alt=""
+            className="h-full w-full object-cover object-center select-none"
+          />
+          <div
+            className="absolute inset-0 hidden md:block"
+            style={{
+              background:
+                'radial-gradient(ellipse 36% 44% at 10% 18%, rgba(243,242,238,0.82) 0%, rgba(243,242,238,0.45) 55%, rgba(243,242,238,0) 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-0 md:hidden"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(243,242,238,0.9) 0%, rgba(243,242,238,0.78) 28%, rgba(243,242,238,0) 44%)',
+            }}
+          />
+        </div>
+      )}
+
       <div className="film-grain" aria-hidden="true" />
 
       <div
-        className={`shrink-0 transition-opacity duration-400 ${
+        className={`relative z-30 shrink-0 transition-opacity duration-400 ${
           showPrologue && !prologueRevealingStage ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >

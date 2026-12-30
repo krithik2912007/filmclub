@@ -97,7 +97,15 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
 }) => {
   const feeUnit = event.registration_mode === 'INDIVIDUAL' ? 'per participant' : 'per team';
   const feeText = event.fee_paise > 0 ? `₹${event.fee_rupees} ${feeUnit}` : 'Free Entry';
-  const seatsText = event.capacity !== null ? `${event.capacity} Seats` : 'Open / Organiser Cap TBD';
+  const unitPlural = event.capacity_unit === 'PARTICIPANTS' ? 'Seats' : 'Bookings';
+  const remainingSuffix =
+    event.remaining_capacity !== null && event.remaining_capacity !== undefined
+      ? ` · ${event.remaining_capacity > 0 ? `${event.remaining_capacity} left` : 'Full'}`
+      : '';
+  const seatsText =
+    event.capacity !== null
+      ? `${event.capacity} ${unitPlural}${remainingSuffix}`
+      : 'Open / Organiser Cap TBD';
 
   const rows = [
     { label: 'CATEGORY', value: event.category },

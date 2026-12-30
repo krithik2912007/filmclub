@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {
   AuthUser,
+  CapacityUnit,
   DiscMotif,
   EventContentSection,
   EventContentSectionType,
@@ -57,6 +58,11 @@ interface EventDraft {
   registration_mode: RegistrationMode;
   fee_rupees: string;
   capacity: string;
+  capacity_unit: CapacityUnit;
+  occupied_bookings: number;
+  occupied_participants: number;
+  pending_bookings_count: number;
+  pending_participants_count: number;
   min_team_size: string;
   max_team_size: string;
   allow_cross_college: boolean;
@@ -105,6 +111,11 @@ const EMPTY_DRAFT: EventDraft = {
   registration_mode: 'TEAM',
   fee_rupees: '200',
   capacity: '',
+  capacity_unit: 'BOOKINGS',
+  occupied_bookings: 0,
+  occupied_participants: 0,
+  pending_bookings_count: 0,
+  pending_participants_count: 0,
   min_team_size: '',
   max_team_size: '',
   allow_cross_college: true,
@@ -252,6 +263,11 @@ function eventToDraft(ev: FestivalEvent): EventDraft {
     registration_mode: ev.registration_mode,
     fee_rupees: String(ev.fee_rupees),
     capacity: ev.capacity !== null ? String(ev.capacity) : '',
+    capacity_unit: ev.capacity_unit || 'BOOKINGS',
+    occupied_bookings: ev.occupied_bookings ?? 0,
+    occupied_participants: ev.occupied_participants ?? 0,
+    pending_bookings_count: ev.pending_bookings_count ?? 0,
+    pending_participants_count: ev.pending_participants_count ?? 0,
     min_team_size: ev.min_team_size !== null ? String(ev.min_team_size) : '',
     max_team_size: ev.max_team_size !== null ? String(ev.max_team_size) : '',
     allow_cross_college: ev.allow_cross_college,
@@ -315,6 +331,16 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   const [showDossierPreview, setShowDossierPreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const isCoordinatorOnly = Boolean(
+    currentUser &&
+      currentUser.role === 'EVENT_COORDINATOR' &&
+      !currentUser.is_superuser &&
+      !currentUser.is_staff
+  );
+  const canAccessOutboxAndAudit = Boolean(
+    currentUser && (currentUser.is_super_or_tech_admin || currentUser.is_finance_admin)
+  );
+
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
@@ -338,9 +364,13 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     if (currentUser?.is_operations_staff) {
       if (currentUser.is_event_admin) {
         loadAdminList();
-        fetchAdminCoordinators()
-          .then((list) => setAvailableCoordinators(list))
-          .catch(() => setAvailableCoordinators([]));
+        if (currentUser.is_super_or_tech_admin) {
+          fetchAdminCoordinators()
+            .then((list) => setAvailableCoordinators(list))
+            .catch(() => setAvailableCoordinators([]));
+        } else {
+          setAvailableCoordinators([]);
+        }
       } else {
         setActiveTab(initialTab === 'events' ? 'bookings' : initialTab);
         fetchPublicEvents()
@@ -349,7 +379,13 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser?.id, currentUser?.is_operations_staff, currentUser?.is_event_admin, initialTab]);
+  }, [
+    currentUser?.id,
+    currentUser?.is_operations_staff,
+    currentUser?.is_event_admin,
+    currentUser?.is_super_or_tech_admin,
+    initialTab,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -395,6 +431,21 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedCap = draft.capacity.trim() ? Number(draft.capacity) : null;
+    const activeUnitOccupied =
+      draft.capacity_unit === 'PARTICIPANTS'
+        ? draft.occupied_participants
+        : draft.occupied_bookings;
+    if (draft.id !== null && parsedCap !== null && parsedCap < activeUnitOccupied) {
+      setFeedback({
+        type: 'err',
+        msg: `Cannot set capacity to ${parsedCap}: ${activeUnitOccupied} ${
+          draft.capacity_unit === 'PARTICIPANTS' ? 'participants' : 'bookings'
+        } already hold active or confirmed slots.`,
+      });
+      return;
+    }
+
     setSaving(true);
     setFeedback(null);
 
@@ -411,6 +462,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
       fd.append('fee_rupees', String(Math.max(0, Number(draft.fee_rupees || 0))));
       if (draft.capacity.trim()) fd.append('capacity', draft.capacity.trim());
       else fd.append('capacity', '');
+      fd.append('capacity_unit', draft.capacity_unit);
       if (draft.registration_mode === 'TEAM') {
         fd.append('min_team_size', draft.min_team_size.trim());
         fd.append('max_team_size', draft.max_team_size.trim());
@@ -567,6 +619,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     fee_rupees: Math.max(0, Number(draft.fee_rupees || 0)),
     currency: 'INR',
     capacity: draft.capacity ? Number(draft.capacity) : null,
+    capacity_unit: draft.capacity_unit,
     min_team_size: draft.min_team_size ? Number(draft.min_team_size) : null,
     max_team_size: draft.max_team_size ? Number(draft.max_team_size) : null,
     team_label:
@@ -623,10 +676,12 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#111111] pb-4">
           <div>
             <p className="font-eyebrow text-[#891A20]">
-              FILM FEST 2027 · ORGANIZER CONTROL
+              {isCoordinatorOnly
+                ? 'FILM FEST 2027 · COORDINATOR WORKSPACE'
+                : 'FILM FEST 2027 · ORGANIZER CONTROL'}
             </p>
             <h2 className="font-serif-display text-[34px] sm:text-[42px] uppercase leading-none">
-              ADMIN EVENT STUDIO
+              {isCoordinatorOnly ? 'COORDINATOR EVENT WORKSPACE' : 'ADMIN EVENT STUDIO'}
             </h2>
           </div>
 
@@ -676,7 +731,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   : 'border border-[#111111]/30 hover:border-[#111111]'
               }`}
             >
-              Bookings, Refunds & CSV
+              Bookings & CSV
             </button>
             <button
               type="button"
@@ -687,19 +742,21 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   : 'border border-[#111111]/30 hover:border-[#111111]'
               }`}
             >
-              Finance & Reconcile
+              {isCoordinatorOnly ? 'Assigned Finance' : 'Finance & Reconcile'}
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('outbox')}
-              className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
-                activeTab === 'outbox'
-                  ? 'bg-[#111111] text-[#F3F2EE]'
-                  : 'border border-[#111111]/30 hover:border-[#111111]'
-              }`}
-            >
-              Outbox & Audit
-            </button>
+            {canAccessOutboxAndAudit && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('outbox')}
+                className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                  activeTab === 'outbox'
+                    ? 'bg-[#111111] text-[#F3F2EE]'
+                    : 'border border-[#111111]/30 hover:border-[#111111]'
+                }`}
+              >
+                Outbox & Audit
+              </button>
+            )}
             {currentUser.is_super_or_tech_admin && (
               <button
                 type="button"
@@ -747,7 +804,9 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
             <div className="lg:col-span-4 space-y-4">
               <div className="flex items-center justify-between">
                 <span className="font-eyebrow text-[#111111]/70">
-                  DATABASE EVENTS ({adminEvents.length})
+                  {isCoordinatorOnly
+                    ? `ASSIGNED EVENTS (${adminEvents.length})`
+                    : `DATABASE EVENTS (${adminEvents.length})`}
                 </span>
                 {currentUser?.is_super_or_tech_admin && (
                   <button
@@ -766,7 +825,9 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   <p className="p-4 text-[12.5px] text-[#111111]/60">Loading PostgreSQL records...</p>
                 ) : adminEvents.length === 0 ? (
                   <p className="p-4 text-[12.5px] text-[#111111]/65">
-                    No events created yet. Use the form to create your first festival Blu-ray disc.
+                    {isCoordinatorOnly
+                      ? 'No events assigned yet.'
+                      : 'No events created yet. Use the form to create your first festival Blu-ray disc.'}
                   </p>
                 ) : (
                   adminEvents.map((ev) => {
@@ -792,11 +853,16 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                           <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] opacity-75">
                             <span>{ev.registration_mode}</span>
                             <span>· ₹{ev.fee_rupees}</span>
-                            <span>· {ev.capacity ? `${ev.capacity} seats` : 'No cap'}</span>
+                            <span>
+                              ·{' '}
+                              {ev.capacity
+                                ? `${ev.capacity} ${ev.capacity_unit === 'PARTICIPANTS' ? 'seats' : 'teams'}`
+                                : 'No cap'}
+                            </span>
                             <span>· {ev.is_published ? 'PUBLISHED' : 'DRAFT'}</span>
                           </div>
                         </button>
-                        {currentUser?.is_super_or_tech_admin && (
+                        {currentUser?.is_event_admin && (
                           <button
                             type="button"
                             onClick={() => handleDeleteRequest(ev)}
@@ -815,7 +881,17 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
               </div>
             </div>
 
-            {/* Right Main Form + Live 3D Blu-ray Disc Preview */}
+            {isCoordinatorOnly && (adminEvents.length === 0 || draft.id === null) ? (
+              <div className="lg:col-span-8 border border-[#111111] bg-white/60 p-8 text-center space-y-3 flex flex-col items-center justify-center min-h-[280px]">
+                <p className="font-eyebrow text-[#891A20]">COORDINATOR EVENT WORKSPACE</p>
+                <h3 className="font-serif-display text-[28px] uppercase leading-none">
+                  NO EVENTS ASSIGNED YET
+                </h3>
+                <p className="text-[13px] text-[#111111]/75 max-w-md">
+                  An administrator has not assigned any events to your coordinator account yet. Once assigned, your events will appear here for full editing, publishing, bookings, and scanner management.
+                </p>
+              </div>
+            ) : (
             <form onSubmit={handleSave} className="lg:col-span-8 space-y-8 border border-[#111111] bg-white/60 p-5 sm:p-7">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#111111]/30 pb-4">
                 <div>
@@ -1037,7 +1113,9 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block font-eyebrow text-[#111111]/70 mb-1">NO. OF SEATS</label>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">
+                    {draft.capacity_unit === 'PARTICIPANTS' ? 'CAPACITY (SEATS)' : 'CAPACITY (BOOKINGS)'}
+                  </label>
                   <input
                     type="number"
                     min={1}
@@ -1048,6 +1126,19 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   />
                 </div>
                 <div>
+                  <label className="block font-eyebrow text-[#111111]/70 mb-1">CAPACITY UNIT</label>
+                  <select
+                    value={draft.capacity_unit}
+                    onChange={(e) =>
+                      setDraft({ ...draft, capacity_unit: e.target.value as CapacityUnit })
+                    }
+                    className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
+                  >
+                    <option value="BOOKINGS">Bookings / Teams</option>
+                    <option value="PARTICIPANTS">Participants / Seats</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
                   <label className="block font-eyebrow text-[#111111]/70 mb-1">TEAM MIN / MAX</label>
                   <div className="grid grid-cols-2 gap-2">
                     <input
@@ -1071,6 +1162,55 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              {draft.id !== null && (() => {
+                const parsedCap = draft.capacity.trim() ? Number(draft.capacity) : null;
+                const activeUnitOccupied =
+                  draft.capacity_unit === 'PARTICIPANTS'
+                    ? draft.occupied_participants
+                    : draft.occupied_bookings;
+                const remainingPreview =
+                  parsedCap !== null ? parsedCap - activeUnitOccupied : null;
+                const invalidCap = parsedCap !== null && parsedCap < activeUnitOccupied;
+                return (
+                  <div
+                    className={`border p-3 text-[12px] space-y-1.5 ${
+                      invalidCap
+                        ? 'border-[#891A20] bg-[#891A20]/5 text-[#891A20]'
+                        : 'border-[#111111]/25 bg-[#F3F2EE]/80 text-[#111111]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
+                      <span>Occupied bookings: <strong>{draft.occupied_bookings}</strong></span>
+                      <span>Occupied participants: <strong>{draft.occupied_participants}</strong></span>
+                      {(draft.pending_bookings_count > 0 || draft.pending_participants_count > 0) && (
+                        <span className="text-[#891A20]">
+                          Pending reservations: {draft.pending_bookings_count} booking(s) /{' '}
+                          {draft.pending_participants_count} participant(s)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11.5px]">
+                      {parsedCap === null ? (
+                        <>
+                          Under <strong>{draft.capacity_unit}</strong>: unlimited registrations (no hard limit enforced).
+                        </>
+                      ) : invalidCap ? (
+                        <>
+                          <strong>Invalid capacity:</strong> Cannot lower limit to {parsedCap} —{' '}
+                          {activeUnitOccupied}{' '}
+                          {draft.capacity_unit === 'PARTICIPANTS' ? 'participants' : 'bookings'} already hold active or confirmed slots.
+                        </>
+                      ) : (
+                        <>
+                          Preview under <strong>{draft.capacity_unit}</strong>: {activeUnitOccupied} / {parsedCap} occupied ({remainingPreview}{' '}
+                          {draft.capacity_unit === 'PARTICIPANTS' ? 'seats' : 'bookings'} remaining).
+                        </>
+                      )}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* SCHEDULE & VENUE */}
               <div className="border-t border-[#111111]/20 pt-5 grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -1561,15 +1701,36 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   </label>
                 </div>
 
+                {feedback && (
+                  <p
+                    className={`w-full text-[12px] px-3 py-2 border ${
+                      feedback.type === 'ok'
+                        ? 'border-[#111111]/40 bg-[#EAE8E1] text-[#111111]'
+                        : 'border-[#891A20] bg-[#891A20]/10 text-[#891A20]'
+                    }`}
+                  >
+                    {feedback.msg}
+                  </p>
+                )}
+
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={
+                    saving ||
+                    (draft.id !== null &&
+                      Boolean(draft.capacity.trim()) &&
+                      Number(draft.capacity) <
+                        (draft.capacity_unit === 'PARTICIPANTS'
+                          ? draft.occupied_participants
+                          : draft.occupied_bookings))
+                  }
                   className="bg-[#111111] px-6 py-3 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'Saving to PostgreSQL...' : draft.id ? 'Update Event' : 'Create Event'}
                 </button>
               </div>
             </form>
+            )}
           </div>
         )}
       </div>

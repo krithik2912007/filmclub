@@ -81,3 +81,20 @@ SECURE_HSTS_PRELOAD = os.environ.get('SECURE_HSTS_PRELOAD', 'false').lower() == 
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 X_FRAME_OPTIONS = 'DENY'
+
+# Keep PostgreSQL DatabaseCache enforced in production (never silent LocMemCache for primary).
+CACHES = {  # noqa: F405
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': CACHE_DB_TABLE,  # noqa: F405
+        'OPTIONS': {
+            'MAX_ENTRIES': int(os.environ.get('CACHE_MAX_ENTRIES', '10000')),
+            'CULL_FREQUENCY': int(os.environ.get('CACHE_CULL_FREQUENCY', '4')),
+        },
+    },
+    'throttle_fallback': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'filmfest-throttle-fallback',
+        'OPTIONS': {'MAX_ENTRIES': 5000},
+    },
+}

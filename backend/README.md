@@ -42,23 +42,22 @@ backend\.venv\Scripts\pytest.exe backend\tests -v
 backend\.venv\Scripts\python.exe backend\manage.py runserver 8000
 ```
 
-## Render Production Deployment (`render.yaml`)
+## Render Deployments & Operations Runbook
 
-The root [`render.yaml`](../render.yaml) Blueprint provisions:
-- `filmfest2027-db` — Managed PostgreSQL database
-- `filmfest2027-api` — Django + Gunicorn + WhiteNoise backend (`rootDir: backend`, `/api/health/`)
-- `frames-27-film-club-rec` — Vite static frontend
+> **Detailed Backup, Restore, Oregon → Singapore Migration, and Razorpay Checklists:** See [`../docs/OPERATIONS_RUNBOOK.md`](../docs/OPERATIONS_RUNBOOK.md) and Windows PowerShell helpers under [`../scripts/ops/`](../scripts/ops/). Do not run backup, restore, or infrastructure cutover steps without following that runbook.
+
+- [`render.yaml`](../render.yaml) — Existing production static frontend (`frames-27-film-club-rec`).
+- [`render.preview.yaml`](../render.preview.yaml) — Isolated Preview stack (`rec-film-fest-2027` static site, `rec-film-fest-2027-api` Django API, `rec-film-fest-2027-db` PostgreSQL).
 
 ### Post-Provision Environment Checklist
-1. On `filmfest2027-api`:
-   - Set `ALLOWED_HOSTS` to your API host (e.g. `filmfest2027-api.onrender.com`; `RENDER_EXTERNAL_HOSTNAME` is also auto-appended).
-   - Set `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to your exact frontend HTTPS origin (e.g. `https://frames-27-film-club-rec.onrender.com`).
-   - Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `EMAIL_PROVIDER` (`brevo` or `resend`), `EMAIL_PROVIDER_API_KEY`, and `DEFAULT_FROM_EMAIL` (must be verified in Brevo Senders if using `brevo`).
-   - Attach a Render Persistent Disk at `/var/data` and set `MEDIA_ROOT=/var/data/media` (`SERVE_MEDIA=true`) if organizers upload disc images directly in Admin Studio.
-2. On `frames-27-film-club-rec`:
+1. On the backend API service:
+   - Set `ALLOWED_HOSTS` to your API host (e.g. `rec-film-fest-2027-api.onrender.com`; `RENDER_EXTERNAL_HOSTNAME` is also auto-appended).
+   - Set `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, and `FRONTEND_URL` to your exact frontend HTTPS origin.
+   - Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `EMAIL_PROVIDER` (`brevo` or `resend`), `EMAIL_PROVIDER_API_KEY`, `DEFAULT_FROM_EMAIL`, `INTERNAL_CRON_SECRET`, `OPS_ALERT_EMAILS`, `DRF_NUM_PROXIES`, and `CLOUDINARY_URL` (recommended for persistent uploaded disc images; `/var/data/media` with `SERVE_MEDIA=true` only applies where a persistent disk is attached).
+2. On the frontend static site:
    - Set `VITE_API_BASE_URL` to `https://<your-api-service>.onrender.com` and trigger a manual rebuild.
 3. In Razorpay Dashboard → Webhooks:
-   - Point webhook endpoint to `https://<your-api-service>.onrender.com/api/webhooks/razorpay/` with events `payment.captured`, `order.paid`, `payment.failed`.
+   - Point webhook endpoint to `https://<your-api-service>.onrender.com/api/webhooks/razorpay/` with `payment.captured`, `order.paid`, and `payment.failed` (plus optional financial-event audit webhooks documented in `docs/OPERATIONS_RUNBOOK.md`).
 4. Verify production settings locally before deploying:
    ```powershell
    $env:DJANGO_SETTINGS_MODULE='config.settings.production'; $env:SECRET_KEY='verify-only-long-random-secret'; backend\.venv\Scripts\python.exe backend\manage.py check --deploy

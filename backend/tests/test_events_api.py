@@ -162,3 +162,61 @@ def test_schedule_endpoint_separates_published_and_pending_events():
     body = res.json()
     assert [e['official_name'] for e in body['scheduled']] == ['Confirmed Event']
     assert [e['official_name'] for e in body['pending_confirmation']] == ['Unconfirmed Event']
+
+
+@pytest.mark.django_db
+def test_booking_lists_avoid_n_plus_1_coordinator_queries(django_assert_num_queries):
+    from apps.bookings.models import Booking, BookingMember
+
+    coord = User.objects.create_user(
+        email='n1.coord@filmclubrec.edu',
+        password='StrongPassword2027!',
+        role=User.Role.EVENT_COORDINATOR,
+        is_verified=True,
+    )
+    leader = User.objects.create_user(
+        email='n1.leader@rec.edu',
+        password='StrongPassword2027!',
+        is_verified=True,
+    )
+    ev = Event.objects.create(
+        official_name='Zero N1 Event',
+        short_name='ZeroN1',
+        code='ZN1',
+        is_published=True,
+        is_registration_open=True,
+    )
+    ev.assigned_coordinators.add(coord)
+
+    for idx in range(6):
+        b = Booking.objects.create(
+            event=ev,
+            leader=leader,
+            booking_ref=f'ZN1-{idx:03d}',
+            status=Booking.Status.EXPIRED,
+            amount_paise=10000,
+        )
+        BookingMember.objects.create(
+            booking=b,
+            full_name=f'L{idx}',
+            email=f'l{idx}@rec.edu',
+            phone=f'966666660{idx}',
+            college='REC',
+            year_of_study='I Year',
+            is_leader=True,
+        )
+
+    cli = APIClient()
+    cli.force_authenticate(user=leader)
+    with django_assert_num_queries(4):
+        resp = cli.get('/api/bookings/mine/')
+        assert resp.status_code == 200
+        assert len(resp.json()) == 6
+
+    admin = User.objects.create_superuser(email='n1.admin@filmclubrec.edu', password='StrongPassword2027!')
+    a_cli = APIClient()
+    a_cli.force_authenticate(user=admin)
+    with django_assert_num_queries(3):
+        adm_resp = a_cli.get('/api/admin/bookings/?page=1&page_size=50')
+        assert adm_resp.status_code == 200
+        assert adm_resp.json()['count'] == 6

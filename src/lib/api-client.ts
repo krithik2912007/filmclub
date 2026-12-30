@@ -1,16 +1,26 @@
 import type {
   AuditLogItem,
   AuthUser,
+  AuthorizedPaymentRecord,
   BookingCreateInput,
+  BookingPaymentSyncResponse,
   BookingRecord,
+  BookingResumeInput,
+  BookingUpdateInput,
   CheckInAdmitResponse,
   CheckInLookupResponse,
   CheckInStatsResponse,
-  EmailOutboxItem,
+  EmailOutboxPaginatedResponse,
   EventCoordinatorSummary,
+  FailedWebhookRecord,
   FestivalEvent,
   FinanceSummaryResponse,
+  FinancialEventRecord,
+  PaginatedResponse,
+  PaymentHealthResponse,
+  PaymentOrderAttemptRecord,
   RazorpayOrderPayload,
+  ReconciliationRunRecord,
   ScheduleResponse,
 } from '../types/api';
 
@@ -219,9 +229,34 @@ export async function fetchMyBookings(): Promise<BookingRecord[]> {
   return apiRequest('/api/bookings/mine/');
 }
 
-export async function cancelBooking(id: string): Promise<BookingRecord> {
+export async function updateBooking(
+  id: string,
+  payload: BookingUpdateInput
+): Promise<BookingRecord> {
   await ensureCsrfCookie();
-  return apiRequest(`/api/bookings/${id}/cancel/`, { method: 'POST' });
+  return apiRequest(`/api/bookings/${id}/`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resumeBooking(
+  id: string,
+  payload?: BookingResumeInput
+): Promise<BookingRecord> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/bookings/${id}/resume/`, {
+    method: 'POST',
+    body: JSON.stringify(payload ?? {}),
+  });
+}
+
+export async function syncBookingPayment(id: string): Promise<BookingPaymentSyncResponse> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/bookings/${id}/sync-payment/`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
 }
 
 export async function createPaymentOrder(bookingId: string): Promise<RazorpayOrderPayload> {
@@ -300,11 +335,15 @@ export async function fetchAdminBookings(params?: {
   event_slug?: string;
   status?: string;
   q?: string;
-}): Promise<BookingRecord[]> {
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<BookingRecord>> {
   const qs = new URLSearchParams();
   if (params?.event_slug) qs.set('event_slug', params.event_slug);
   if (params?.status) qs.set('status', params.status);
   if (params?.q) qs.set('q', params.q);
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.page_size) qs.set('page_size', String(params.page_size));
   const query = qs.toString();
   return apiRequest(`/api/admin/bookings/${query ? `?${query}` : ''}`);
 }
@@ -322,17 +361,6 @@ export function getAdminBookingsCsvUrl(params?: {
   return `${API_BASE}/api/admin/bookings/export.csv${query ? `?${query}` : ''}`;
 }
 
-export async function refundAdminBooking(
-  bookingId: string,
-  reason: string
-): Promise<{ booking: BookingRecord }> {
-  await ensureCsrfCookie();
-  return apiRequest(`/api/admin/bookings/${bookingId}/refund/`, {
-    method: 'POST',
-    body: JSON.stringify({ reason }),
-  });
-}
-
 export async function fetchFinanceSummary(): Promise<FinanceSummaryResponse> {
   return apiRequest('/api/admin/finance/summary/');
 }
@@ -340,9 +368,13 @@ export async function fetchFinanceSummary(): Promise<FinanceSummaryResponse> {
 export async function reconcileAdminPayments(olderThanMinutes = 0): Promise<{
   checked: number;
   confirmed: number;
-  refund_pending: number;
+  manual_review: number;
+  uncertain: number;
   expired: number;
+  recovered_orders?: number;
   errors: number;
+  skipped_overlap?: boolean;
+  stopped_early?: boolean;
 }> {
   await ensureCsrfCookie();
   return apiRequest('/api/admin/payments/reconcile/', {
@@ -373,8 +405,17 @@ export async function updateUserRole(
   });
 }
 
-export async function fetchOutboxItems(): Promise<EmailOutboxItem[]> {
-  return apiRequest('/api/admin/outbox/');
+export async function fetchOutboxItems(params?: {
+  page?: number;
+  page_size?: number;
+  status?: string;
+}): Promise<EmailOutboxPaginatedResponse> {
+  const qs = new URLSearchParams();
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.page_size) qs.set('page_size', String(params.page_size));
+  if (params?.status) qs.set('status', params.status);
+  const query = qs.toString();
+  return apiRequest(`/api/admin/outbox/${query ? `?${query}` : ''}`);
 }
 
 export async function flushOutboxItems(): Promise<{ checked: number; sent: number; failed: number }> {
@@ -384,4 +425,59 @@ export async function flushOutboxItems(): Promise<{ checked: number; sent: numbe
 
 export async function fetchAuditLogs(): Promise<AuditLogItem[]> {
   return apiRequest('/api/admin/audit-logs/');
+}
+
+export async function fetchPaymentHealth(): Promise<PaymentHealthResponse> {
+  return apiRequest('/api/admin/payments/health/');
+}
+
+export async function fetchAuthorizedPayments(): Promise<{
+  count: number;
+  results: AuthorizedPaymentRecord[];
+}> {
+  return apiRequest('/api/admin/payments/authorized/');
+}
+
+export async function fetchPaymentOrderAttempts(params?: {
+  status?: string;
+  booking_ref?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<PaymentOrderAttemptRecord>> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.booking_ref) qs.set('booking_ref', params.booking_ref);
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.page_size) qs.set('page_size', String(params.page_size));
+  const query = qs.toString();
+  return apiRequest(`/api/admin/payments/order-attempts/${query ? `?${query}` : ''}`);
+}
+
+export async function fetchFinancialEvents(params?: {
+  resolution_status?: string;
+  event_type?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<FinancialEventRecord>> {
+  const qs = new URLSearchParams();
+  if (params?.resolution_status) qs.set('resolution_status', params.resolution_status);
+  if (params?.event_type) qs.set('event_type', params.event_type);
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.page_size) qs.set('page_size', String(params.page_size));
+  const query = qs.toString();
+  return apiRequest(`/api/admin/payments/financial-events/${query ? `?${query}` : ''}`);
+}
+
+export async function fetchFailedWebhooks(): Promise<{
+  count: number;
+  results: FailedWebhookRecord[];
+}> {
+  return apiRequest('/api/admin/payments/webhooks/failed/');
+}
+
+export async function fetchReconciliationRuns(): Promise<{
+  count: number;
+  results: ReconciliationRunRecord[];
+}> {
+  return apiRequest('/api/admin/payments/reconciliation-runs/');
 }

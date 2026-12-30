@@ -5,21 +5,21 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
+from django.db import transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.audit.services import log_audit_event
-from apps.notifications.models import EmailOutbox
-from apps.notifications.services import _send_via_provider
+from apps.notifications.services import enqueue_sensitive_email
 from common.permissions import IsSuperOrTechAdmin
+from common.throttling import ResilientScopedRateThrottle
 
 from .models import OTPChallenge, PasswordResetToken, User
 from .validators import validate_strong_password
@@ -37,23 +37,13 @@ def send_otp_email(*, email: str, raw_code: str, purpose: str) -> None:
         f'This code expires in {OTPChallenge.EXPIRY_MINUTES} minutes and can be used once.\n'
         'If you did not request this, you can safely ignore this message.'
     )
-    outbox = EmailOutbox.objects.create(
+    enqueue_sensitive_email(
         recipient_email=email,
         subject=subject,
-        body_text='[OTP code dispatched directly; redacted from outbox archive]',
+        sensitive_body=body,
         template_key=purpose,
-        attempts=1,
+        expires_in_minutes=OTPChallenge.EXPIRY_MINUTES,
     )
-    try:
-        msg_id = _send_via_provider(recipient_email=email, subject=subject, body_text=body)
-        outbox.status = EmailOutbox.Status.SENT
-        outbox.provider_message_id = msg_id
-        outbox.sent_at = timezone.now()
-        outbox.save(update_fields=['status', 'provider_message_id', 'sent_at', 'updated_at'])
-    except Exception as exc:
-        outbox.status = EmailOutbox.Status.FAILED
-        outbox.last_error = str(exc)[:500]
-        outbox.save(update_fields=['status', 'last_error', 'updated_at'])
 
 
 def send_password_reset_link_email(*, email: str, raw_token: str) -> None:
@@ -65,23 +55,13 @@ def send_password_reset_link_email(*, email: str, raw_token: str) -> None:
         f'{reset_url}\n\n'
         'If you did not request a password reset, you can safely ignore this email.'
     )
-    outbox = EmailOutbox.objects.create(
+    enqueue_sensitive_email(
         recipient_email=email,
         subject=subject,
-        body_text='[Password reset link dispatched directly; redacted from outbox archive]',
+        sensitive_body=body,
         template_key='PASSWORD_RESET_LINK',
-        attempts=1,
+        expires_in_minutes=PasswordResetToken.EXPIRY_MINUTES,
     )
-    try:
-        msg_id = _send_via_provider(recipient_email=email, subject=subject, body_text=body)
-        outbox.status = EmailOutbox.Status.SENT
-        outbox.provider_message_id = msg_id
-        outbox.sent_at = timezone.now()
-        outbox.save(update_fields=['status', 'provider_message_id', 'sent_at', 'updated_at'])
-    except Exception as exc:
-        outbox.status = EmailOutbox.Status.FAILED
-        outbox.last_error = str(exc)[:500]
-        outbox.save(update_fields=['status', 'last_error', 'updated_at'])
 
 
 def invalidate_user_sessions(user: User) -> None:
@@ -237,9 +217,10 @@ class CsrfTokenView(APIView):
         return Response({'detail': 'CSRF cookie set.', 'csrfToken': get_token(request)})
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class SignupView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'otp_send'
 
     def post(self, request):
@@ -300,9 +281,10 @@ class SignupView(APIView):
         )
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class OTPSendView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'otp_send'
 
     def post(self, request):
@@ -312,18 +294,17 @@ class OTPSendView(APIView):
         email = serializer.validated_data['email'].strip().lower()
         purpose = serializer.validated_data['purpose']
 
-        latest = OTPChallenge.objects.filter(email=email, purpose=purpose).first()
-        if latest and (timezone.now() - latest.last_sent_at) < timedelta(
-            seconds=OTPChallenge.RESEND_COOLDOWN_SECONDS
-        ):
-            return Response(
-                {'detail': f'Please wait {OTPChallenge.RESEND_COOLDOWN_SECONDS} seconds before requesting another code.'},
-                status=status.HTTP_429_TOO_MANY_REQUESTS,
-            )
-
         user = User.objects.filter(email=email, is_active=True).first()
         if user:
-            _, raw_code = OTPChallenge.issue(user=user, email=email, purpose=purpose)
+            try:
+                _, raw_code = OTPChallenge.issue(
+                    user=user,
+                    email=email,
+                    purpose=purpose,
+                    enforce_cooldown=True,
+                )
+            except ValueError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
             send_otp_email(email=email, raw_code=raw_code, purpose=purpose)
 
         # Generic non-enumerating response
@@ -334,9 +315,10 @@ class OTPSendView(APIView):
         })
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class OTPVerifyView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'otp_verify'
 
     def post(self, request):
@@ -347,33 +329,27 @@ class OTPVerifyView(APIView):
         code = serializer.validated_data['code'].strip()
         purpose = serializer.validated_data['purpose']
 
-        challenge = (
-            OTPChallenge.objects.select_related('user')
-            .filter(email=email, purpose=purpose, consumed_at__isnull=True)
-            .order_by('-created_at')
-            .first()
-        )
-        if not challenge or not challenge.verify_and_consume(code):
+        user = OTPChallenge.verify_and_consume_for(email=email, purpose=purpose, raw_code=code)
+        if not user or not user.is_active:
             return Response(
                 {'detail': 'Invalid or expired verification code.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = challenge.user
-        if not user or not user.is_active:
-            return Response({'detail': 'Invalid or expired verification code.'}, status=status.HTTP_400_BAD_REQUEST)
+        with transaction.atomic():
+            locked_user = User.objects.select_for_update().get(pk=user.pk)
+            if not locked_user.is_verified:
+                locked_user.is_verified = True
+                locked_user.save(update_fields=['is_verified', 'updated_at'])
 
-        if not user.is_verified:
-            user.is_verified = True
-            user.save(update_fields=['is_verified', 'updated_at'])
-
-        login(request, user)
-        return Response({'authenticated': True, 'user': UserPublicSerializer(user).data})
+        login(request, locked_user)
+        return Response({'authenticated': True, 'user': UserPublicSerializer(locked_user).data})
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class PasswordResetView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'otp_verify'
 
     def post(self, request):
@@ -384,28 +360,24 @@ class PasswordResetView(APIView):
         code = serializer.validated_data['code'].strip()
         new_password = serializer.validated_data['new_password']
 
-        challenge = (
-            OTPChallenge.objects.select_related('user')
-            .filter(
-                email=email,
-                purpose=OTPChallenge.Purpose.PASSWORD_RESET,
-                consumed_at__isnull=True,
-            )
-            .order_by('-created_at')
-            .first()
+        user = OTPChallenge.verify_and_consume_for(
+            email=email,
+            purpose=OTPChallenge.Purpose.PASSWORD_RESET,
+            raw_code=code,
         )
-        if not challenge or not challenge.verify_and_consume(code) or not challenge.user:
+        if not user or not user.is_active:
             return Response(
                 {'detail': 'Invalid or expired reset code.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = challenge.user
-        user.set_password(new_password)
-        if not user.is_verified:
-            user.is_verified = True
-        user.save(update_fields=['password', 'is_verified', 'updated_at'])
-        invalidate_user_sessions(user)
+        with transaction.atomic():
+            locked_user = User.objects.select_for_update().get(pk=user.pk)
+            locked_user.set_password(new_password)
+            if not locked_user.is_verified:
+                locked_user.is_verified = True
+            locked_user.save(update_fields=['password', 'is_verified', 'updated_at'])
+        invalidate_user_sessions(locked_user)
         log_audit_event(
             actor=user,
             action='PASSWORD_RESET_COMPLETED',
@@ -416,9 +388,10 @@ class PasswordResetView(APIView):
         return Response({'detail': 'Password updated successfully. You may now sign in.'})
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class PasswordResetRequestView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'password_reset'
 
     def post(self, request):
@@ -442,9 +415,10 @@ class PasswordResetRequestView(APIView):
         })
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class PasswordResetConfirmView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'password_reset_confirm'
 
     def post(self, request):
@@ -475,9 +449,10 @@ class PasswordResetConfirmView(APIView):
         return Response({'detail': 'Password updated successfully. Please sign in with your new password.'})
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class LoginView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'login'
 
     def post(self, request):
@@ -506,6 +481,7 @@ class LoginView(APIView):
         return Response({'authenticated': True, 'user': UserPublicSerializer(user).data})
 
 
+@method_decorator(csrf_protect, name='dispatch')
 class LogoutView(APIView):
     permission_classes = [AllowAny]
 
@@ -541,7 +517,7 @@ class AdminUserListView(APIView):
 
 class AdminUserRoleUpdateView(APIView):
     permission_classes = [IsSuperOrTechAdmin]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ResilientScopedRateThrottle]
     throttle_scope = 'admin_write'
 
     def patch(self, request, user_id):
