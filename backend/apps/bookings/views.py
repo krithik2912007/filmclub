@@ -1,4 +1,5 @@
 import csv
+import re
 from django.db.models import Exists, OuterRef, Q, TextField
 from django.db.models.functions import Cast
 from django.http import HttpResponse
@@ -351,6 +352,83 @@ FINANCE_REDACTED_AUDIT_ACTIONS = frozenset({
     'PAYMENT_STALE_GENERATION_MANUAL_REVIEW',
 })
 
+_RAZORPAY_ID_RE = re.compile(r'\b(?:order|pay|rfnd|disp|evt)_[A-Za-z0-9_-]{4,}\b')
+
+_COORDINATOR_SENSITIVE_METADATA_KEYS = frozenset({
+    'razorpay_order_id',
+    'razorpay_payment_id',
+    'razorpay_signature',
+    'razorpay_refund_id',
+    'razorpay_event_id',
+    'payment_id',
+    'order_id',
+    'refund_id',
+    'dispute_id',
+    'gateway_entity_id',
+    'external_event_id',
+    'payload',
+    'raw_payload',
+    'raw_metadata',
+    'gateway_payload',
+    'webhook_payload',
+    'webhook_event_id',
+    'failure_reason',
+    'provider_message_id',
+    'recipient_email',
+    'last_error',
+    'idempotency_key',
+    'signature',
+    'payment_method',
+    'method',
+    'amount_paise',
+    'fee_paise',
+})
+
+_COORDINATOR_SENSITIVE_METADATA_TOKENS = (
+    'razorpay',
+    'order_id',
+    'payment_id',
+    'refund',
+    'dispute',
+    'gateway',
+    'payload',
+    'webhook',
+    'signature',
+    'provider_message',
+    'idempotency',
+    'failure_reason',
+)
+
+
+def _sanitize_coordinator_text(text: str) -> str:
+    cleaned = sanitize_log_text(text or '')
+    return _RAZORPAY_ID_RE.sub('[REDACTED_GATEWAY_ID]', cleaned)
+
+
+def _is_coordinator_sensitive_key(key: object) -> bool:
+    normalized = str(key).strip().lower()
+    if normalized in _COORDINATOR_SENSITIVE_METADATA_KEYS:
+        return True
+    return any(tok in normalized for tok in _COORDINATOR_SENSITIVE_METADATA_TOKENS)
+
+
+def _redact_coordinator_audit_metadata(value: object) -> object:
+    """Recursively remove payment/gateway identifiers from AuditLog metadata for coordinator views."""
+    if isinstance(value, dict):
+        sanitized: dict[str, object] = {}
+        for k, v in value.items():
+            if _is_coordinator_sensitive_key(k):
+                continue
+            sanitized[str(k)] = _redact_coordinator_audit_metadata(v)
+        return sanitized
+    if isinstance(value, list):
+        return [_redact_coordinator_audit_metadata(item) for item in value]
+    if isinstance(value, tuple):
+        return [_redact_coordinator_audit_metadata(item) for item in value]
+    if isinstance(value, str):
+        return _sanitize_coordinator_text(value)
+    return value
+
 
 class AdminBookingInvestigationView(APIView):
     """
@@ -613,12 +691,17 @@ class AdminBookingInvestigationView(APIView):
                 }
             )
         for log in audit_logs:
+            reason_txt = (
+                sanitize_log_text(log.reason or '')
+                if can_view_finance_telemetry
+                else _sanitize_coordinator_text(log.reason or '')
+            )
             timeline.append(
                 {
                     'timestamp': log.created_at.isoformat(),
                     'category': 'AUDIT',
                     'title': log.action,
-                    'detail': f'{log.actor.email if log.actor else "System"}{" · " + sanitize_log_text(log.reason) if log.reason else ""}',
+                    'detail': f'{log.actor.email if log.actor else "System"}{" · " + reason_txt if reason_txt else ""}',
                     'severity': (
                         'CRITICAL'
                         if 'MANUAL_REVIEW' in log.action or 'CONFLICT' in log.action
@@ -714,8 +797,16 @@ class AdminBookingInvestigationView(APIView):
                         'action': log.action,
                         'target_type': log.target_type,
                         'target_id': log.target_id,
-                        'reason': sanitize_log_text(log.reason or ''),
-                        'metadata': log.metadata,
+                        'reason': (
+                            sanitize_log_text(log.reason or '')
+                            if can_view_finance_telemetry
+                            else _sanitize_coordinator_text(log.reason or '')
+                        ),
+                        'metadata': (
+                            log.metadata
+                            if can_view_finance_telemetry
+                            else _redact_coordinator_audit_metadata(log.metadata)
+                        ),
                         'created_at': log.created_at.isoformat(),
                     }
                     for log in audit_logs

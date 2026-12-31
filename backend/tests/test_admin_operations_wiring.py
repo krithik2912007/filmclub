@@ -287,6 +287,92 @@ def test_booking_investigation_endpoint_returns_chronological_evidence_and_enfor
     assert 'superseded' not in coord_data['manual_review_reason'].lower()
     assert 'restricted' in coord_data['manual_review_reason'].lower()
 
+    # Also verify a legacy BOOKING_CONFIRMED AuditLog with sensitive top-level & nested payment metadata
+    # stays visible to EVENT_COORDINATOR for safe booking info while redacting all payment identifiers
+    # without modifying the stored AuditLog database row.
+    confirmed_leader = User.objects.create_user(
+        email='confirmed-leader-ops@rec.edu',
+        password='StrongPassword2027!',
+        full_name='Confirmed Leader',
+        role=User.Role.PARTICIPANT,
+        is_verified=True,
+    )
+    confirmed_booking = Booking.objects.create(
+        event=ops_wiring_data['event_a'],
+        leader=confirmed_leader,
+        team_name='Confirmed Redaction Crew',
+        booking_type=Event.RegistrationMode.TEAM,
+        status=Booking.Status.CONFIRMED,
+        amount_paise=50000,
+    )
+    confirmed_audit = AuditLog.objects.create(
+        actor=ops_wiring_data['participant'],
+        action='BOOKING_CONFIRMED',
+        target_type='Booking',
+        target_id=str(confirmed_booking.id),
+        reason=f'Booking confirmed for {confirmed_booking.booking_ref} via order_legacy_999',
+        metadata={
+            'booking_ref': confirmed_booking.booking_ref,
+            'ticket_code': 'FF27-TKT-LEGACY',
+            'source': 'razorpay_verify',
+            'razorpay_order_id': 'order_legacy_999',
+            'razorpay_payment_id': 'pay_legacy_888',
+            'payment_id': 'pay_alias_777',
+            'order_id': 'order_alias_666',
+            'nested_context': {
+                'stage': 'verified',
+                'razorpay_order_id': 'order_nested_555',
+                'razorpay_payment_id': 'pay_nested_444',
+                'gateway_payload': {'id': 'pay_nested_444'},
+                'gateway_ref': 'gw_secret_333',
+            },
+            'items': [{'label': 'slot', 'payment_id': 'pay_list_222'}],
+        },
+    )
+
+    coord_conf_res = coord_client.get(f'/api/admin/bookings/{confirmed_booking.id}/investigation/')
+    assert coord_conf_res.status_code == 200
+    coord_conf_data = coord_conf_res.json()
+    coord_conf_str = str(coord_conf_data)
+
+    for leaked in (
+        'order_legacy_999',
+        'pay_legacy_888',
+        'pay_alias_777',
+        'order_alias_666',
+        'order_nested_555',
+        'pay_nested_444',
+        'gw_secret_333',
+        'pay_list_222',
+    ):
+        assert leaked not in coord_conf_str
+
+    confirmed_logs = [l for l in coord_conf_data['audit_logs'] if l['action'] == 'BOOKING_CONFIRMED']
+    assert len(confirmed_logs) == 1
+    c_meta = confirmed_logs[0]['metadata']
+    assert c_meta['booking_ref'] == confirmed_booking.booking_ref
+    assert c_meta['ticket_code'] == 'FF27-TKT-LEGACY'
+    assert c_meta['source'] == 'razorpay_verify'
+    assert 'razorpay_order_id' not in c_meta
+    assert 'razorpay_payment_id' not in c_meta
+    assert 'payment_id' not in c_meta
+    assert 'order_id' not in c_meta
+    assert c_meta['nested_context'] == {'stage': 'verified'}
+    assert c_meta['items'] == [{'label': 'slot'}]
+
+    # DB row must remain unmodified
+    confirmed_audit.refresh_from_db()
+    assert confirmed_audit.metadata['razorpay_order_id'] == 'order_legacy_999'
+    assert confirmed_audit.metadata['razorpay_payment_id'] == 'pay_legacy_888'
+
+    # Finance Admin retains full authorized metadata on BOOKING_CONFIRMED
+    fin_conf_res = fin_client.get(f'/api/admin/bookings/{confirmed_booking.id}/investigation/')
+    assert fin_conf_res.status_code == 200
+    fin_confirmed_logs = [l for l in fin_conf_res.json()['audit_logs'] if l['action'] == 'BOOKING_CONFIRMED']
+    assert len(fin_confirmed_logs) == 1
+    assert fin_confirmed_logs[0]['metadata']['razorpay_order_id'] == 'order_legacy_999'
+    assert fin_confirmed_logs[0]['metadata']['razorpay_payment_id'] == 'pay_legacy_888'
+
     # Finance admin receives complete evidence dossier, separated 4 statuses, and sorted timeline
     res = fin_client.get(f'/api/admin/bookings/{booking.id}/investigation/')
     assert res.status_code == 200
