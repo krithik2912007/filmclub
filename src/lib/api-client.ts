@@ -1,8 +1,10 @@
 import type {
+  AdminOpsHealthResponse,
   AuditLogItem,
   AuthUser,
   AuthorizedPaymentRecord,
   BookingCreateInput,
+  BookingInvestigationResponse,
   BookingPaymentSyncResponse,
   BookingRecord,
   BookingResumeInput,
@@ -22,6 +24,7 @@ import type {
   RazorpayOrderPayload,
   ReconciliationRunRecord,
   ScheduleResponse,
+  TicketRecord,
 } from '../types/api';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
@@ -348,6 +351,34 @@ export async function fetchAdminBookings(params?: {
   return apiRequest(`/api/admin/bookings/${query ? `?${query}` : ''}`);
 }
 
+export async function fetchAdminBookingInvestigation(
+  bookingId: string
+): Promise<BookingInvestigationResponse> {
+  return apiRequest(`/api/admin/bookings/${bookingId}/investigation/`);
+}
+
+export async function postAdminBookingInvestigationNote(
+  bookingId: string,
+  note: string
+): Promise<AuditLogItem> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/bookings/${bookingId}/investigation-note/`, {
+    method: 'POST',
+    body: JSON.stringify({ note }),
+  });
+}
+
+export async function revokeAdminTicket(
+  ticketId: string,
+  reason: string
+): Promise<TicketRecord> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/tickets/${ticketId}/revoke/`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export function getAdminBookingsCsvUrl(params?: {
   event_slug?: string;
   status?: string;
@@ -423,8 +454,21 @@ export async function flushOutboxItems(): Promise<{ checked: number; sent: numbe
   return apiRequest('/api/admin/outbox/flush/', { method: 'POST' });
 }
 
-export async function fetchAuditLogs(): Promise<AuditLogItem[]> {
-  return apiRequest('/api/admin/audit-logs/');
+export async function fetchAuditLogs(params?: {
+  target_type?: string;
+  target_id?: string;
+  q?: string;
+}): Promise<AuditLogItem[]> {
+  const qs = new URLSearchParams();
+  if (params?.target_type) qs.set('target_type', params.target_type);
+  if (params?.target_id) qs.set('target_id', params.target_id);
+  if (params?.q) qs.set('q', params.q);
+  const query = qs.toString();
+  return apiRequest(`/api/admin/audit-logs/${query ? `?${query}` : ''}`);
+}
+
+export async function fetchAdminOpsHealth(): Promise<AdminOpsHealthResponse> {
+  return apiRequest('/api/admin/ops/health/');
 }
 
 export async function fetchPaymentHealth(): Promise<PaymentHealthResponse> {
@@ -456,16 +500,29 @@ export async function fetchPaymentOrderAttempts(params?: {
 export async function fetchFinancialEvents(params?: {
   resolution_status?: string;
   event_type?: string;
+  booking_ref?: string;
   page?: number;
   page_size?: number;
 }): Promise<PaginatedResponse<FinancialEventRecord>> {
   const qs = new URLSearchParams();
   if (params?.resolution_status) qs.set('resolution_status', params.resolution_status);
   if (params?.event_type) qs.set('event_type', params.event_type);
+  if (params?.booking_ref) qs.set('booking_ref', params.booking_ref);
   if (params?.page) qs.set('page', String(params.page));
   if (params?.page_size) qs.set('page_size', String(params.page_size));
   const query = qs.toString();
   return apiRequest(`/api/admin/payments/financial-events/${query ? `?${query}` : ''}`);
+}
+
+export async function acknowledgeFinancialEvent(
+  eventId: string,
+  reason: string
+): Promise<FinancialEventRecord> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/payments/financial-events/${eventId}/acknowledge/`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
 }
 
 export async function fetchFailedWebhooks(): Promise<{

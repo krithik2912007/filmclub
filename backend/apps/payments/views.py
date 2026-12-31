@@ -1,7 +1,8 @@
 import hmac
 from django.conf import settings
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -10,6 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audit.services import log_audit_event
 from apps.bookings.models import Booking
 from apps.bookings.serializers import BookingSerializer
 from apps.bookings.services import BookingConflictError
@@ -25,7 +27,11 @@ from common.throttling import ResilientScopedRateThrottle
 from .alerts import run_ops_alert_check
 from .gateway import GatewayConfigurationError, GatewayRequestError
 from .models import FinancialEvent, Payment, PaymentOrderAttempt, ReconciliationRun, WebhookEvent
-from .ops import build_payment_ops_telemetry, serialize_reconciliation_run
+from .ops import (
+    build_advisory_operational_warnings,
+    build_payment_ops_telemetry,
+    serialize_reconciliation_run,
+)
 from .serializers import (
     AdminFinancialEventSerializer,
     AdminPaymentOrderAttemptSerializer,
@@ -312,11 +318,67 @@ class AdminPaymentHealthView(APIView):
 
     def get(self, request):
         now = timezone.now()
+        include_user_warnings = bool(
+            request.user.is_superuser
+            or getattr(request.user, 'role', '') in {'SUPER_ADMIN', 'TECH_ADMIN'}
+        )
         return Response(
             {
                 'timestamp': now.isoformat(),
                 **build_payment_ops_telemetry(now=now),
+                'advisory_warnings': build_advisory_operational_warnings(
+                    now=now,
+                    include_user_warnings=include_user_warnings,
+                ),
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminFinancialEventAcknowledgeView(APIView):
+    """Audited read-only review acknowledgement for UNRESOLVED gateway FinancialEvent records."""
+
+    permission_classes = [IsFinanceAdmin]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'admin_write'
+
+    def post(self, request, event_id):
+        reason = str((request.data or {}).get('reason') or '').strip()
+        if not reason:
+            return Response(
+                {'detail': 'Provide an investigation reason before acknowledging this financial event.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        reason = reason[:255]
+
+        with transaction.atomic():
+            fin_event = get_object_or_404(
+                FinancialEvent.objects.select_for_update(of=('self',)).select_related('booking'),
+                pk=event_id,
+            )
+            if fin_event.resolution_status != FinancialEvent.ResolutionStatus.UNRESOLVED:
+                return Response(
+                    {'detail': f'Financial event is already {fin_event.resolution_status}.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            fin_event.resolution_status = FinancialEvent.ResolutionStatus.ACKNOWLEDGED
+            fin_event.save(update_fields=['resolution_status', 'updated_at'])
+
+            log_audit_event(
+                actor=request.user,
+                action='FINANCIAL_EVENT_ACKNOWLEDGED',
+                target_type='FinancialEvent',
+                target_id=str(fin_event.id),
+                reason=reason,
+                metadata={
+                    'event_type': fin_event.event_type,
+                    'external_event_id': fin_event.external_event_id,
+                    'booking_ref': fin_event.booking.booking_ref if fin_event.booking_id else '',
+                },
+            )
+
+        return Response(
+            AdminFinancialEventSerializer(fin_event).data,
             status=status.HTTP_200_OK,
         )
 

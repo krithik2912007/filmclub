@@ -128,6 +128,11 @@ export interface AuthUser {
   is_super_or_tech_admin: boolean;
   is_operations_staff: boolean;
   is_checkin_staff: boolean;
+  coordinated_events?: Array<{
+    id: number;
+    slug: string;
+    official_name: string;
+  }>;
 }
 
 export interface BookingMemberInput {
@@ -367,10 +372,28 @@ export interface RazorpayOrderPayload {
 
 export interface PaymentHealthAlert {
   code: string;
-  severity: 'CRITICAL' | 'HIGH' | 'WARNING';
+  severity: 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFORMATIONAL';
   title: string;
   detail: string;
   count: number;
+  oldest_age_minutes?: number | null;
+  affected_refs?: string[];
+  first_detected_at?: string | null;
+  latest_occurrence_at?: string | null;
+  investigation_state?: string;
+  last_notified_at?: string | null;
+  last_delivery_status?: string | null;
+}
+
+export interface AdvisoryOperationalWarning {
+  code: string;
+  severity: 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFORMATIONAL';
+  title: string;
+  detail: string;
+  count: number;
+  affected_refs: string[];
+  investigation_state: string;
+  target_tab: 'events' | 'roles';
 }
 
 export interface ReconciliationRunRecord {
@@ -411,6 +434,7 @@ export interface PaymentHealthResponse {
   manual_review_bookings: number;
   ambiguous_order_attempts: number;
   unresolved_financial_events: number;
+  acknowledged_financial_events?: number;
   authorized_payments: {
     count: number;
     over_12h_count: number;
@@ -431,6 +455,7 @@ export interface PaymentHealthResponse {
     latest_error_run: ReconciliationRunRecord | null;
   };
   alerts: PaymentHealthAlert[];
+  advisory_warnings?: AdvisoryOperationalWarning[];
 }
 
 export interface AuthorizedPaymentRecord {
@@ -502,4 +527,85 @@ export interface FailedWebhookRecord {
   processing_error: string;
   received_at: string | null;
   processed_at: string | null;
+}
+
+export interface BookingInvestigationPayment {
+  id: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  amount_paise: number;
+  amount_rupees: number;
+  currency: string;
+  status: string;
+  reservation_generation: number;
+  method: string;
+  failure_reason: string;
+  verified_at: string | null;
+  created_at: string;
+}
+
+export interface BookingInvestigationTimelineItem {
+  timestamp: string;
+  category: string;
+  title: string;
+  detail: string;
+  severity: 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFORMATIONAL';
+}
+
+export interface BookingInvestigationResponse {
+  booking: BookingRecord & {
+    reservation_generation: number;
+    updated_at: string;
+    leader_email: string;
+  };
+  statuses: {
+    gateway_status: string;
+    application_payment_status: string;
+    booking_status: BookingStatus;
+    ticket_status: TicketStatus | 'NOT_ISSUED';
+  };
+  manual_review_reason: string;
+  gateway_telemetry_restricted: boolean;
+  payments: BookingInvestigationPayment[];
+  order_attempts: PaymentOrderAttemptRecord[];
+  webhook_events: FailedWebhookRecord[];
+  financial_events: FinancialEventRecord[];
+  checkin_logs: Array<{
+    id: number;
+    scanned_ref: string;
+    outcome: string;
+    details: string;
+    scanner_email: string | null;
+    event_name: string;
+    created_at: string;
+  }>;
+  email_outbox: EmailOutboxItem[];
+  reconciliation_runs: ReconciliationRunRecord[];
+  audit_logs: AuditLogItem[];
+  timeline: BookingInvestigationTimelineItem[];
+  resolution_support: {
+    in_app_resolution_supported: boolean;
+    supported_actions: string[];
+    note: string;
+  };
+}
+
+export interface AdminOpsHealthResponse extends PaymentHealthResponse {
+  status: 'ok' | 'degraded';
+  database: {
+    status: string;
+    latency_ms?: number;
+    active_connections?: number | null;
+  };
+  cache: {
+    status: string;
+    latency_ms?: number;
+    entry_count?: number | null;
+  };
+  config?: {
+    proxy_hops_configured: boolean;
+    internal_cron_configured: boolean;
+    async_dispatch_only: boolean;
+    ops_alert_emails_configured: boolean;
+  };
 }

@@ -29,6 +29,8 @@ import {
 interface ScannerViewProps {
   currentUser: AuthUser;
   events: FestivalEvent[];
+  initialEventSlug?: string;
+  onBackToAdmin?: () => void;
   onLogout: () => void;
   onClose: () => void;
 }
@@ -36,6 +38,8 @@ interface ScannerViewProps {
 export const ScannerView: React.FC<ScannerViewProps> = ({
   currentUser,
   events,
+  initialEventSlug = '',
+  onBackToAdmin,
   onLogout,
   onClose,
 }) => {
@@ -72,7 +76,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   );
   const availableEvents = isCoordinatorOnly ? assignedEvents ?? [] : events;
 
-  const [selectedEventSlug, setSelectedEventSlug] = useState<string>('');
+  const [selectedEventSlug, setSelectedEventSlug] = useState<string>(initialEventSlug);
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string>('');
   const [manualInput, setManualInput] = useState<string>('');
@@ -84,6 +88,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [stats, setStats] = useState<CheckInStatsResponse | null>(null);
 
   useEffect(() => {
+    if (initialEventSlug) {
+      setSelectedEventSlug(initialEventSlug);
+    }
+  }, [initialEventSlug]);
+
+  useEffect(() => {
     if (!isCoordinatorOnly) {
       setAssignedEvents(events);
       return;
@@ -91,12 +101,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     fetchAdminEvents()
       .then((list) => {
         setAssignedEvents(list);
-        if (list.length === 1) {
+        if (!initialEventSlug && list.length === 1) {
           setSelectedEventSlug(list[0].slug);
         }
       })
       .catch(() => setAssignedEvents([]));
-  }, [isCoordinatorOnly, events]);
+  }, [isCoordinatorOnly, events, initialEventSlug]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -274,7 +284,19 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onBackToAdmin && currentUser.is_operations_staff && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  onBackToAdmin();
+                }}
+                className="border border-[#111111] bg-[#111111] px-3 py-1.5 text-[11.5px] font-medium text-[#F3F2EE] hover:bg-[#891A20] hover:border-[#891A20] cursor-pointer"
+              >
+                Back to Admin
+              </button>
+            )}
             <button
               type="button"
               onClick={loadStats}

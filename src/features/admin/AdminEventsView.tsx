@@ -36,11 +36,19 @@ import {
 } from '../../lib/api-client';
 import { BluRayDisc } from '../../components/BluRayDisc';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { AdminOperationsPanel, type OperationsTab } from './AdminOperationsPanel';
+import { AdminOperationsPanel } from './AdminOperationsPanel';
+import {
+  type AdminRouteState,
+  type AdminTab,
+  getDefaultAdminTab,
+  isAdminTabAllowed,
+} from './adminNavigation';
 
 interface AdminEventsViewProps {
   currentUser: AuthUser | null;
-  initialTab?: 'events' | OperationsTab;
+  routeState: AdminRouteState;
+  onRouteChange: (patch: Partial<AdminRouteState>, pushHistory?: boolean) => void;
+  onOpenScanner?: (eventSlug?: string) => void;
   onAuthChange: (user: AuthUser | null) => void;
   onEventsMutated: () => Promise<void>;
   onClose: () => void;
@@ -308,7 +316,9 @@ function eventToDraft(ev: FestivalEvent): EventDraft {
 
 export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   currentUser,
-  initialTab = 'events',
+  routeState,
+  onRouteChange,
+  onOpenScanner,
   onAuthChange,
   onEventsMutated,
   onClose,
@@ -324,7 +334,6 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<'events' | OperationsTab>(initialTab);
   const [availableCoordinators, setAvailableCoordinators] = useState<EventCoordinatorSummary[]>([]);
   const [coordSearch, setCoordSearch] = useState('');
   const [newSectionType, setNewSectionType] = useState<EventContentSectionType>('rounds');
@@ -341,15 +350,27 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     currentUser && (currentUser.is_super_or_tech_admin || currentUser.is_finance_admin)
   );
 
-  useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+  const activeTab: AdminTab = isAdminTabAllowed(routeState.adminTab, currentUser)
+    ? routeState.adminTab
+    : getDefaultAdminTab(currentUser);
 
-  const loadAdminList = async () => {
+  const setActiveTab = (nextTab: AdminTab) => {
+    onRouteChange({ adminTab: nextTab, bookingId: '', returnTo: '' }, true);
+  };
+
+  const loadAdminList = async (preferredSlug?: string) => {
     setLoadingList(true);
     try {
       const list = await fetchAdminEvents();
       setAdminEvents(list);
+      const targetSlug = preferredSlug ?? routeState.eventSlug;
+      if (targetSlug) {
+        const matched = list.find((ev) => ev.slug === targetSlug);
+        if (matched) {
+          setDraft(eventToDraft(matched));
+          return;
+        }
+      }
       if (list.length > 0 && draft.id === null) {
         setDraft(eventToDraft(list[0]));
       }
@@ -363,7 +384,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   useEffect(() => {
     if (currentUser?.is_operations_staff) {
       if (currentUser.is_event_admin) {
-        loadAdminList();
+        void loadAdminList(routeState.eventSlug);
         if (currentUser.is_super_or_tech_admin) {
           fetchAdminCoordinators()
             .then((list) => setAvailableCoordinators(list))
@@ -372,7 +393,6 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
           setAvailableCoordinators([]);
         }
       } else {
-        setActiveTab(initialTab === 'events' ? 'bookings' : initialTab);
         fetchPublicEvents()
           .then((list) => setAdminEvents(list))
           .catch(() => setAdminEvents([]));
@@ -384,8 +404,15 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     currentUser?.is_operations_staff,
     currentUser?.is_event_admin,
     currentUser?.is_super_or_tech_admin,
-    initialTab,
   ]);
+
+  useEffect(() => {
+    if (activeTab !== 'events' || !routeState.eventSlug || adminEvents.length === 0) return;
+    const matched = adminEvents.find((ev) => ev.slug === routeState.eventSlug);
+    if (matched && matched.id !== draft.id) {
+      setDraft(eventToDraft(matched));
+    }
+  }, [activeTab, routeState.eventSlug, adminEvents, draft.id]);
 
   useEffect(() => {
     return () => {
@@ -709,6 +736,17 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
 
         {currentUser?.is_operations_staff && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-[#111111]/25 pb-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab('overview')}
+              className={`px-3.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                activeTab === 'overview'
+                  ? 'bg-[#111111] text-[#F3F2EE]'
+                  : 'border border-[#111111]/30 hover:border-[#111111]'
+              }`}
+            >
+              Overview
+            </button>
             {currentUser.is_event_admin && (
               <button
                 type="button"
@@ -797,6 +835,9 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
             tab={activeTab}
             currentUser={currentUser}
             events={adminEvents}
+            routeState={routeState}
+            onNavigate={onRouteChange}
+            onOpenScanner={onOpenScanner}
           />
         ) : (
           <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -841,7 +882,10 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                       >
                         <button
                           type="button"
-                          onClick={() => selectExisting(ev)}
+                          onClick={() => {
+                            selectExisting(ev);
+                            onRouteChange({ eventSlug: ev.slug }, false);
+                          }}
                           className="flex-1 text-left cursor-pointer min-w-0"
                         >
                           <div className="flex items-center gap-2">
@@ -901,6 +945,43 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                   <h3 className="font-serif-display text-[28px] uppercase">
                     {draft.official_name || 'Untitled Event'}
                   </h3>
+                  {draft.id !== null && (() => {
+                    const selectedEv = adminEvents.find((e) => e.id === draft.id);
+                    if (!selectedEv) return null;
+                    return (
+                      <div className="mt-2 flex flex-wrap gap-2 font-mono text-[10px] uppercase">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRouteChange(
+                              {
+                                adminTab: 'bookings',
+                                eventSlug: selectedEv.slug,
+                                status: '',
+                                q: '',
+                                page: 1,
+                                bookingId: '',
+                                returnTo: 'events',
+                              },
+                              true
+                            )
+                          }
+                          className="border border-[#111111]/40 bg-[#F3F2EE] px-2.5 py-1 hover:bg-[#111111] hover:text-[#F3F2EE] cursor-pointer"
+                        >
+                          View Event Bookings →
+                        </button>
+                        {currentUser?.is_checkin_staff && onOpenScanner && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenScanner(selectedEv.slug)}
+                            className="border border-[#111111]/40 bg-[#F3F2EE] px-2.5 py-1 hover:bg-[#111111] hover:text-[#F3F2EE] cursor-pointer"
+                          >
+                            Open in Scanner →
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 {feedback && (
                   <span
@@ -1287,7 +1368,28 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                                 key={cid}
                                 className="inline-flex items-center gap-1 bg-[#111111] px-2 py-0.5 text-[11px] text-[#F3F2EE]"
                               >
-                                <span>{label}</span>
+                                {currentUser?.is_super_or_tech_admin && coord?.email ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onRouteChange(
+                                        {
+                                          adminTab: 'roles',
+                                          q: coord.email,
+                                          bookingId: '',
+                                          returnTo: 'events',
+                                        },
+                                        true
+                                      )
+                                    }
+                                    className="underline decoration-[#F3F2EE]/40 hover:text-[#E9C68D] cursor-pointer"
+                                    title="Open in Roles & Access"
+                                  >
+                                    {label}
+                                  </button>
+                                ) : (
+                                  <span>{label}</span>
+                                )}
                                 {currentUser?.is_super_or_tech_admin && (
                                   <button
                                     type="button"

@@ -13,7 +13,15 @@ import { EditorialChrome } from './components/EditorialChrome';
 import { ScheduleOverlay } from './components/ScheduleOverlay';
 import { EventDossierView } from './components/EventDossierView';
 import { AdminEventsView } from './features/admin/AdminEventsView';
-import type { OperationsTab } from './features/admin/AdminOperationsPanel';
+import {
+  type AdminRouteState,
+  type AppView,
+  buildSearchStringFromRoute,
+  DEFAULT_ADMIN_ROUTE,
+  getDefaultAdminTab,
+  isAdminTabAllowed,
+  parseAppRouteFromSearch,
+} from './features/admin/adminNavigation';
 import { AuthView } from './features/auth/AuthView';
 import { MyBookingsView } from './features/bookings/MyBookingsView';
 import { ScannerView } from './features/checkin/ScannerView';
@@ -26,19 +34,18 @@ import {
 
 const LAB_STATUS_WORDS = ['Projecting...', 'Developing...', 'Splicing...', 'Spooling...', 'Printing...'];
 
-function getDefaultAdminTab(user: AuthUser): 'events' | OperationsTab {
-  if (user.role === 'FINANCE_ADMIN') return 'finance';
-  if (user.role === 'TECH_ADMIN') return 'roles';
-  if (user.is_event_admin) return 'events';
-  return 'bookings';
-}
-
 export function App() {
+  const initialRoute = useMemo(
+    () => parseAppRouteFromSearch(window.location.search),
+    []
+  );
+
   const [events, setEvents] = useState<FestivalEvent[]>([]);
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authLoaded, setAuthLoaded] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [initialResetToken, setInitialResetToken] = useState<string | null>(() => {
     const token = new URLSearchParams(window.location.search).get('reset_token');
@@ -46,8 +53,11 @@ export function App() {
   });
 
   const [activeIndex, setActiveIndex] = useState<number>(0);
-  const [activeView, setActiveView] = useState<'events' | 'schedule' | 'dossier' | 'admin' | 'bookings' | 'checkin'>('events');
-  const [adminInitialTab, setAdminInitialTab] = useState<'events' | OperationsTab>('events');
+  const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
+  const [adminRoute, setAdminRoute] = useState<AdminRouteState>(initialRoute.admin);
+  const [scannerEventSlug, setScannerEventSlug] = useState<string>(
+    initialRoute.view === 'checkin' ? initialRoute.eventSlug : ''
+  );
   const [isIndexOpen, setIsIndexOpen] = useState<boolean>(false);
   const [isZoomingIntoDossier, setIsZoomingIntoDossier] = useState<boolean>(false);
   const [isSettling, setIsSettling] = useState<boolean>(false);
@@ -116,23 +126,80 @@ export function App() {
     }
   }, [initialResetToken]);
 
+  const syncBrowserUrl = useCallback(
+    (
+      nextView: AppView,
+      nextAdmin: AdminRouteState,
+      eventSlugForView = '',
+      pushHistory = true
+    ) => {
+      const nextSearch = buildSearchStringFromRoute(window.location.search, {
+        view: nextView,
+        eventSlug: eventSlugForView,
+        admin: nextAdmin,
+      });
+      const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+      const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextUrl === currentRelative) return;
+      if (pushHistory) {
+        window.history.pushState({}, '', nextUrl);
+      } else {
+        window.history.replaceState({}, '', nextUrl);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseAppRouteFromSearch(window.location.search);
+      setActiveView(parsed.view);
+      setAdminRoute(parsed.admin);
+      setScannerEventSlug(parsed.view === 'checkin' ? parsed.eventSlug : '');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   useEffect(() => {
     loadFestivalData();
     fetchMe()
       .then((res) => setCurrentUser(res.user))
-      .catch(() => setCurrentUser(null));
+      .catch(() => setCurrentUser(null))
+      .finally(() => setAuthLoaded(true));
   }, [loadFestivalData]);
 
-  // Enforce strict role-based view guard
   useEffect(() => {
-    if (activeView === 'admin' && !currentUser?.is_operations_staff) {
-      setActiveView('events');
+    if (initialRoute.view === 'dossier' && initialRoute.eventSlug && events.length > 0) {
+      const idx = events.findIndex((e) => e.slug === initialRoute.eventSlug);
+      if (idx >= 0) setActiveIndex(idx);
+    }
+  }, [events, initialRoute.view, initialRoute.eventSlug]);
+
+  // Enforce strict role-based view guard once session auth is resolved
+  useEffect(() => {
+    if (!authLoaded) return;
+    if (activeView === 'admin') {
+      if (!currentUser?.is_operations_staff) {
+        setActiveView('events');
+        syncBrowserUrl('events', adminRoute, '', false);
+      } else if (!isAdminTabAllowed(adminRoute.adminTab, currentUser)) {
+        const nextAdmin = {
+          ...adminRoute,
+          adminTab: getDefaultAdminTab(currentUser),
+          bookingId: '',
+        };
+        setAdminRoute(nextAdmin);
+        syncBrowserUrl('admin', nextAdmin, '', false);
+      }
     } else if (activeView === 'checkin' && !currentUser?.is_checkin_staff) {
       setActiveView('events');
+      syncBrowserUrl('events', adminRoute, '', false);
     } else if (activeView === 'bookings' && !currentUser) {
       setActiveView('events');
+      syncBrowserUrl('events', adminRoute, '', false);
     }
-  }, [activeView, currentUser]);
+  }, [authLoaded, activeView, adminRoute, currentUser, syncBrowserUrl]);
 
   const activeEvent = events[activeIndex] ?? null;
   const nextEvent =
@@ -191,7 +258,14 @@ export function App() {
           setIsAuthModalOpen(true);
           return;
         }
-        setAdminInitialTab(getDefaultAdminTab(currentUser));
+        const nextAdmin: AdminRouteState = {
+          ...DEFAULT_ADMIN_ROUTE,
+          adminTab: getDefaultAdminTab(currentUser),
+        };
+        setAdminRoute(nextAdmin);
+        setActiveView('admin');
+        syncBrowserUrl('admin', nextAdmin, '', true);
+        return;
       } else if (view === 'checkin' && !currentUser?.is_checkin_staff) {
         setIsAuthModalOpen(true);
         return;
@@ -202,11 +276,36 @@ export function App() {
 
       if (view === 'events' && activeView === 'dossier') {
         handleBackToStage();
+        syncBrowserUrl('events', adminRoute, '', true);
       } else {
         setActiveView(view);
+        if (view !== 'checkin') {
+          setScannerEventSlug('');
+        }
+        syncBrowserUrl(view, adminRoute, view === 'checkin' ? scannerEventSlug : '', true);
       }
     },
-    [activeView, currentUser, handleBackToStage]
+    [activeView, adminRoute, currentUser, handleBackToStage, scannerEventSlug, syncBrowserUrl]
+  );
+
+  const handleAdminRouteChange = useCallback(
+    (patch: Partial<AdminRouteState>, pushHistory = false) => {
+      setAdminRoute((prev) => {
+        const next = { ...prev, ...patch };
+        syncBrowserUrl('admin', next, '', pushHistory);
+        return next;
+      });
+    },
+    [syncBrowserUrl]
+  );
+
+  const handleOpenScannerFromAdmin = useCallback(
+    (eventSlug = '') => {
+      setScannerEventSlug(eventSlug);
+      setActiveView('checkin');
+      syncBrowserUrl('checkin', adminRoute, eventSlug, true);
+    },
+    [adminRoute, syncBrowserUrl]
   );
 
   return (
@@ -404,8 +503,23 @@ export function App() {
           <ScannerView
             currentUser={currentUser}
             events={events}
-            onLogout={() => setCurrentUser(null)}
-            onClose={() => setActiveView('events')}
+            initialEventSlug={scannerEventSlug}
+            onBackToAdmin={
+              currentUser.is_operations_staff
+                ? () => {
+                    setActiveView('admin');
+                    syncBrowserUrl('admin', adminRoute, '', true);
+                  }
+                : undefined
+            }
+            onLogout={() => {
+              setCurrentUser(null);
+              syncBrowserUrl('events', DEFAULT_ADMIN_ROUTE, '', true);
+            }}
+            onClose={() => {
+              setActiveView('events');
+              syncBrowserUrl('events', adminRoute, '', true);
+            }}
           />
         )}
       </AnimatePresence>
@@ -414,10 +528,15 @@ export function App() {
         {activeView === 'admin' && currentUser?.is_operations_staff && (
           <AdminEventsView
             currentUser={currentUser}
-            initialTab={adminInitialTab}
+            routeState={adminRoute}
+            onRouteChange={handleAdminRouteChange}
+            onOpenScanner={handleOpenScannerFromAdmin}
             onAuthChange={setCurrentUser}
             onEventsMutated={loadFestivalData}
-            onClose={() => setActiveView('events')}
+            onClose={() => {
+              setActiveView('events');
+              syncBrowserUrl('events', adminRoute, '', true);
+            }}
           />
         )}
       </AnimatePresence>
@@ -437,12 +556,20 @@ export function App() {
             setCurrentUser(user);
             setIsAuthModalOpen(false);
             if (user.is_operations_staff) {
-              setAdminInitialTab(getDefaultAdminTab(user));
+              const targetTab =
+                activeView === 'admin' && isAdminTabAllowed(adminRoute.adminTab, user)
+                  ? adminRoute.adminTab
+                  : getDefaultAdminTab(user);
+              const nextAdmin = { ...DEFAULT_ADMIN_ROUTE, ...adminRoute, adminTab: targetTab };
+              setAdminRoute(nextAdmin);
               setActiveView('admin');
+              syncBrowserUrl('admin', nextAdmin, '', true);
             } else if (user.role === 'VOLUNTEER' && user.is_checkin_staff) {
               setActiveView('checkin');
+              syncBrowserUrl('checkin', DEFAULT_ADMIN_ROUTE, '', true);
             } else if (activeView !== 'dossier') {
               setActiveView('bookings');
+              syncBrowserUrl('bookings', DEFAULT_ADMIN_ROUTE, '', true);
             }
           }}
           onClose={() => setIsAuthModalOpen(false)}

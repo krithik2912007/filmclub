@@ -499,6 +499,23 @@ class MeView(APIView):
         return Response({'authenticated': True, 'user': UserPublicSerializer(request.user).data})
 
 
+class AdminUserSerializer(UserPublicSerializer):
+    coordinated_events = serializers.SerializerMethodField()
+
+    class Meta(UserPublicSerializer.Meta):
+        fields = [*UserPublicSerializer.Meta.fields, 'coordinated_events']
+
+    def get_coordinated_events(self, obj: User) -> list[dict[str, object]]:
+        return [
+            {
+                'id': ev.id,
+                'slug': ev.slug,
+                'official_name': ev.official_name,
+            }
+            for ev in obj.coordinated_events.all()
+        ]
+
+
 class RoleUpdateSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=User.Role.choices)
     reason = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
@@ -509,10 +526,10 @@ class AdminUserListView(APIView):
 
     def get(self, request):
         q = (request.query_params.get('q') or '').strip()
-        qs = User.objects.all().order_by('role', 'email')
+        qs = User.objects.prefetch_related('coordinated_events').order_by('role', 'email')
         if q:
             qs = qs.filter(email__icontains=q) | qs.filter(full_name__icontains=q)
-        return Response(UserPublicSerializer(qs[:100], many=True).data)
+        return Response(AdminUserSerializer(qs[:100], many=True).data)
 
 
 class AdminUserRoleUpdateView(APIView):
@@ -521,7 +538,7 @@ class AdminUserRoleUpdateView(APIView):
     throttle_scope = 'admin_write'
 
     def patch(self, request, user_id):
-        target_user = get_object_or_404(User, pk=user_id)
+        target_user = get_object_or_404(User.objects.prefetch_related('coordinated_events'), pk=user_id)
         serializer = RoleUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -549,4 +566,4 @@ class AdminUserRoleUpdateView(APIView):
                 'new_role': new_role,
             },
         )
-        return Response(UserPublicSerializer(target_user).data)
+        return Response(AdminUserSerializer(target_user).data)
