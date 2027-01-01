@@ -1,4 +1,6 @@
 import base64
+import contextvars
+from contextlib import contextmanager
 import hashlib
 import json
 import socket
@@ -19,6 +21,24 @@ from .models import EmailOutbox
 REDACTED_SENSITIVE_PLACEHOLDER = '[Encrypted & redacted sensitive message — purged upon delivery or expiry]'
 OUTBOX_LEASE_SECONDS = 60
 OUTBOX_FLUSH_ADVISORY_LOCK_KEY = 2027012201
+
+_BYPASS_EMAIL_ALLOWLIST: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    'ff27_bypass_email_allowlist', default=False
+)
+
+
+@contextmanager
+def ops_alert_allowlist_bypass():
+    """
+    Scope-limited bypass for critical administrator operational alerts sent strictly to
+    OPS_ALERT_EMAILS, preventing participant/preview EMAIL_ALLOWED_RECIPIENTS from silently
+    suppressing admin incident emails.
+    """
+    token = _BYPASS_EMAIL_ALLOWLIST.set(True)
+    try:
+        yield
+    finally:
+        _BYPASS_EMAIL_ALLOWLIST.reset(token)
 
 
 def _get_fernet() -> Fernet:
@@ -79,13 +99,18 @@ def _is_recipient_allowed(recipient_email: str) -> bool:
     return False
 
 
-def _send_via_provider(*, recipient_email: str, subject: str, body_text: str) -> str:
+def _send_via_provider(
+    *,
+    recipient_email: str,
+    subject: str,
+    body_text: str,
+) -> str:
     provider = getattr(settings, 'EMAIL_PROVIDER', 'console').lower()
     from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@filmclubrec.edu').strip()
     brand_name = getattr(settings, 'APP_DISPLAY_NAME', 'FILM FEST 2027').strip() or 'FILM FEST 2027'
 
     if provider in {'brevo', 'resend'}:
-        if not _is_recipient_allowed(recipient_email):
+        if not _BYPASS_EMAIL_ALLOWLIST.get() and not _is_recipient_allowed(recipient_email):
             raise RuntimeError(
                 'Outbound email blocked by EMAIL_ALLOWED_RECIPIENTS preview safeguard.'
             )

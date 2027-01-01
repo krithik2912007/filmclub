@@ -384,7 +384,10 @@ class AdminFinancialEventAcknowledgeView(APIView):
 
 
 class AdminAuthorizedPaymentListView(APIView):
-    """Read-only inspector for AUTHORIZED uncaptured payments approaching Razorpay's 72h auto-refund window."""
+    """
+    Read-only inspector for AUTHORIZED uncaptured payments requiring capture-window review
+    in Razorpay Dashboard (window varies by payment method and merchant configuration).
+    """
 
     permission_classes = [IsFinanceAdmin]
 
@@ -398,6 +401,7 @@ class AdminAuthorizedPaymentListView(APIView):
         results = []
         for p in items:
             age_hours = round(max(0.0, (now - p.created_at).total_seconds() / 3600.0), 2)
+            # Retained for backward API compatibility only; UI displays conservative capture-window copy.
             hours_until_72h = round(max(0.0, 72.0 - age_hours), 2)
             results.append(
                 {
@@ -418,6 +422,8 @@ class AdminAuthorizedPaymentListView(APIView):
                     'age_hours': age_hours,
                     'hours_until_72h_refund': hours_until_72h,
                     'over_12h': age_hours >= 12.0,
+                    'needs_capture_review': age_hours >= 12.0,
+                    'extended_age_48h': age_hours >= 48.0,
                     'approaching_72h_refund': age_hours >= 48.0,
                 }
             )
@@ -425,15 +431,31 @@ class AdminAuthorizedPaymentListView(APIView):
 
 
 class AdminFailedWebhookListView(APIView):
-    """PII-free, signature-free view of failed or errored Razorpay webhook deliveries."""
+    """PII-free, signature-free paginated view of failed or errored Razorpay webhook deliveries."""
 
     permission_classes = [IsFinanceAdmin]
 
     def get(self, request):
-        items = list(
-            WebhookEvent.objects.filter(Q(processed=False) | ~Q(processing_error=''))
-            .order_by('-received_at')[:50]
-        )
+        state = (request.query_params.get('state') or 'all').strip().lower()
+        qs = WebhookEvent.objects.filter(Q(processed=False) | ~Q(processing_error='')).select_related('reviewed_by')
+        if state == 'active':
+            qs = qs.filter(Q(processed=False) | (~Q(processing_error='') & Q(reviewed_at__isnull=True)))
+        elif state == 'reviewed':
+            qs = qs.filter(reviewed_at__isnull=False)
+        qs = qs.order_by('-received_at')
+
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = min(100, max(1, int(request.query_params.get('page_size', 25))))
+        except (TypeError, ValueError):
+            page_size = 25
+
+        total = qs.count()
+        offset = (page - 1) * page_size
+        items = list(qs[offset : offset + page_size])
         results = [
             {
                 'id': item.id,
@@ -443,22 +465,123 @@ class AdminFailedWebhookListView(APIView):
                 'processing_error': sanitize_log_text(item.processing_error or ''),
                 'received_at': item.received_at.isoformat() if item.received_at else None,
                 'processed_at': item.processed_at.isoformat() if item.processed_at else None,
+                'reviewed_at': item.reviewed_at.isoformat() if item.reviewed_at else None,
+                'reviewed_by_email': item.reviewed_by.email if item.reviewed_by_id else None,
+                'review_note': sanitize_log_text(item.review_note or ''),
             }
             for item in items
         ]
-        return Response({'count': len(results), 'results': results}, status=status.HTTP_200_OK)
+        return Response(
+            {
+                'count': total,
+                'page': page,
+                'page_size': page_size,
+                'results': results,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminWebhookAcknowledgeView(APIView):
+    """
+    Audited review marker for handled (processed=True) webhooks that recorded a processing_error.
+    Preserves the original webhook row and error verbatim. Never retries or reprocesses webhooks.
+    Genuinely unprocessed (processed=False) webhooks cannot be dismissed via review acknowledgement.
+    """
+
+    permission_classes = [IsFinanceAdmin]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'admin_write'
+
+    def post(self, request, webhook_id):
+        reason = str((request.data or {}).get('reason') or '').strip()
+        if not reason:
+            return Response(
+                {'detail': 'Provide an investigation reason before marking this webhook error reviewed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        reason = reason[:255]
+
+        with transaction.atomic():
+            wh = get_object_or_404(
+                WebhookEvent.objects.select_for_update(of=('self',)),
+                pk=webhook_id,
+            )
+            if not wh.processed:
+                return Response(
+                    {'detail': 'Unprocessed webhooks cannot be dismissed as reviewed.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if not (wh.processing_error or '').strip():
+                return Response(
+                    {'detail': 'This webhook has no recorded processing error.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if wh.reviewed_at is not None:
+                return Response(
+                    {'detail': 'This webhook error has already been marked reviewed.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            wh.reviewed_at = timezone.now()
+            wh.reviewed_by = request.user
+            wh.review_note = reason
+            wh.save(update_fields=['reviewed_at', 'reviewed_by', 'review_note'])
+
+            log_audit_event(
+                actor=request.user,
+                action='WEBHOOK_ERROR_ACKNOWLEDGED',
+                target_type='WebhookEvent',
+                target_id=str(wh.id),
+                reason=reason,
+                metadata={
+                    'event_id': wh.event_id,
+                    'event_type': wh.event_type,
+                    'processing_error_summary': sanitize_log_text(wh.processing_error)[:180],
+                },
+            )
+
+        return Response(
+            {
+                'id': wh.id,
+                'event_id': wh.event_id,
+                'event_type': wh.event_type,
+                'processed': wh.processed,
+                'processing_error': sanitize_log_text(wh.processing_error or ''),
+                'received_at': wh.received_at.isoformat() if wh.received_at else None,
+                'processed_at': wh.processed_at.isoformat() if wh.processed_at else None,
+                'reviewed_at': wh.reviewed_at.isoformat() if wh.reviewed_at else None,
+                'reviewed_by_email': request.user.email,
+                'review_note': sanitize_log_text(wh.review_note or ''),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class AdminReconciliationRunListView(APIView):
-    """Recent reconciliation-run execution history for Finance/Technical/Super Admins."""
+    """Recent paginated reconciliation-run execution history for Finance/Technical/Super Admins."""
 
     permission_classes = [IsFinanceAdmin]
 
     def get(self, request):
-        runs = list(ReconciliationRun.objects.order_by('-started_at')[:25])
+        qs = ReconciliationRun.objects.order_by('-started_at')
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = min(100, max(1, int(request.query_params.get('page_size', 25))))
+        except (TypeError, ValueError):
+            page_size = 25
+
+        total = qs.count()
+        offset = (page - 1) * page_size
+        runs = list(qs[offset : offset + page_size])
         return Response(
             {
-                'count': len(runs),
+                'count': total,
+                'page': page,
+                'page_size': page_size,
                 'results': [serialize_reconciliation_run(r) for r in runs],
             },
             status=status.HTTP_200_OK,

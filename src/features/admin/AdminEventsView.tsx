@@ -481,14 +481,29 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
 
   const handleSelectFile = (file: File | null) => {
     if (previewBlobUrl) URL.revokeObjectURL(previewBlobUrl);
-    if (file) {
-      setSelectedFile(file);
-      setPreviewBlobUrl(URL.createObjectURL(file));
-      setClearDiscImage(false);
-    } else {
+    if (!file) {
       setSelectedFile(null);
       setPreviewBlobUrl(null);
+      return;
     }
+    const err = validateDiscImage(file);
+    if (err) {
+      setFeedback({ type: 'err', msg: err });
+      return;
+    }
+    setSelectedFile(file);
+    setPreviewBlobUrl(URL.createObjectURL(file));
+    setClearDiscImage(false);
+  };
+
+  const validateDiscImage = (file: File): string | null => {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      return 'Unsupported disc image format. Please choose PNG, JPEG, or WebP.';
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      return 'Disc image exceeds the 10 MB limit.';
+    }
+    return null;
   };
 
   const validateHeroImage = (file: File): string | null => {
@@ -1073,18 +1088,25 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                             <span>· {ev.is_published ? 'PUBLISHED' : 'DRAFT'}</span>
                           </div>
                         </button>
-                        {currentUser?.is_event_admin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRequest(ev)}
-                            title="Delete event"
-                            className={`p-1.5 cursor-pointer ${
-                              selected ? 'text-[#F3F2EE]/75 hover:text-white' : 'text-[#111111]/45 hover:text-[#891A20]'
-                            }`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        {currentUser?.is_event_admin && (() => {
+                          const hasOccupiedBookings =
+                            (ev.occupied_bookings ?? 0) > 0 || (ev.occupied_participants ?? 0) > 0;
+                          if (isCoordinatorOnly && hasOccupiedBookings) {
+                            return null;
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRequest(ev)}
+                              title="Delete event"
+                              className={`p-1.5 cursor-pointer ${
+                                selected ? 'text-[#F3F2EE]/75 hover:text-white' : 'text-[#111111]/45 hover:text-[#891A20]'
+                              }`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          );
+                        })()}
                       </div>
                     );
                   })

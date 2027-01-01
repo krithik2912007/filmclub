@@ -696,6 +696,27 @@ class AdminUserListView(APIView):
         qs = User.objects.prefetch_related('coordinated_events').order_by('role', 'email')
         if q:
             qs = qs.filter(email__icontains=q) | qs.filter(full_name__icontains=q)
+        wants_pagination = 'page' in request.query_params or 'page_size' in request.query_params
+        if wants_pagination:
+            try:
+                page = max(1, int(request.query_params.get('page', 1)))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = min(100, max(1, int(request.query_params.get('page_size', 25))))
+            except (TypeError, ValueError):
+                page_size = 25
+            total = qs.count()
+            offset = (page - 1) * page_size
+            items = list(qs[offset : offset + page_size])
+            return Response(
+                {
+                    'count': total,
+                    'page': page,
+                    'page_size': page_size,
+                    'results': AdminUserSerializer(items, many=True).data,
+                }
+            )
         return Response(AdminUserSerializer(qs[:100], many=True).data)
 
 

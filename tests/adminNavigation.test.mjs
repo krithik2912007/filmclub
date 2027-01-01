@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   buildSearchStringFromRoute,
   DEFAULT_ADMIN_ROUTE,
+  formatLastCleanReconcile,
   getAlertDestination,
   getAlertRefDestination,
   getDefaultAdminTab,
@@ -460,6 +461,23 @@ test('resolvePostLoginDestination returns to permitted pending route and blocks 
   assert.equal(toAdmin.view, 'admin');
   assert.equal(toAdmin.admin.adminTab, 'overview');
   assert.equal(toAdmin.unauthorizedMessage, null);
+});
+
+test('formatLastCleanReconcile prefers completed_at, falls back to started_at, and handles missing values', () => {
+  assert.equal(formatLastCleanReconcile(null), 'Never');
+  assert.equal(formatLastCleanReconcile({}), 'Never');
+  assert.equal(formatLastCleanReconcile({ completed_at: 'not-a-date', started_at: null }), 'Never');
+
+  const completedIso = '2027-01-22T06:30:00.000Z';
+  const startedIso = '2027-01-22T06:29:00.000Z';
+  assert.equal(
+    formatLastCleanReconcile({ completed_at: completedIso, started_at: startedIso }),
+    new Date(completedIso).toLocaleTimeString()
+  );
+  assert.equal(
+    formatLastCleanReconcile({ completed_at: null, started_at: startedIso }),
+    new Date(startedIso).toLocaleTimeString()
+  );
 });
 
 test('unknown view parameters flag isUnknownView and normalize cleanly without losing unrelated params', () => {

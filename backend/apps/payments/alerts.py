@@ -16,7 +16,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.audit.services import log_audit_event
-from apps.notifications.services import _send_via_provider
+from apps.notifications.services import _send_via_provider, ops_alert_allowlist_bypass
 from common.observability import sanitize_log_text
 from .models import OpsAlertState
 from .ops import build_payment_ops_telemetry
@@ -640,7 +640,14 @@ def run_ops_alert_check(
                     timestamp_iso=now_iso,
                 )
                 try:
-                    _send_via_provider(recipient_email=rec, subject=subject, body_text=body)
+                    # Ops alerts go strictly to OPS_ALERT_EMAILS and must never be silently
+                    # suppressed by participant/preview EMAIL_ALLOWED_RECIPIENTS restrictions.
+                    with ops_alert_allowlist_bypass():
+                        _send_via_provider(
+                            recipient_email=rec,
+                            subject=subject,
+                            body_text=body,
+                        )
                     rec_digest = _recipient_hash(rec)
                     for a in alerts_for_rec:
                         newly_delivered_by_code[a['code']].add(rec_digest)

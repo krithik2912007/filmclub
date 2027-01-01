@@ -237,19 +237,23 @@ class AdminBookingExportCSVView(APIView):
     permission_classes = [IsAnyOperationsAdmin]
 
     def get(self, request):
-        bookings = _filtered_admin_bookings_qs(request, prefetch_payments=True)
+        include_finance_fields = not is_coordinator_only(request.user)
+        bookings = _filtered_admin_bookings_qs(request, prefetch_payments=include_finance_fields)
         response = HttpResponse(content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = 'attachment; filename="filmfest2027-bookings.csv"'
 
         writer = csv.writer(response)
-        writer.writerow([
+        headers = [
             'Booking Ref',
             'Event',
             'Status',
             'Mode',
             'Team Name',
             'Amount (INR)',
-            'Payment ID',
+        ]
+        if include_finance_fields:
+            headers.append('Payment ID')
+        headers.extend([
             'Ticket Code',
             'Ticket Status',
             'Member Count',
@@ -260,27 +264,32 @@ class AdminBookingExportCSVView(APIView):
             'Roster',
             'Created At',
         ])
+        writer.writerow(headers)
 
         for b in bookings:
             members = list(b.members.all())
             leader_member = next((m for m in members if m.is_leader), members[0] if members else None)
-            captured_payment = next(
-                (p for p in b.payments.all() if p.razorpay_payment_id),
-                None,
+            captured_payment = (
+                next((p for p in b.payments.all() if p.razorpay_payment_id), None)
+                if include_finance_fields
+                else None
             )
             ticket = getattr(b, 'ticket', None)
             roster = '; '.join(
                 f'{m.full_name} <{m.email}> ({m.year_of_study + ", " if m.year_of_study else ""}{m.college})'
                 for m in members
             )
-            writer.writerow([
+            row = [
                 _safe_csv_cell(b.booking_ref),
                 _safe_csv_cell(b.event.official_name),
                 _safe_csv_cell(b.status),
                 _safe_csv_cell(b.booking_type),
                 _safe_csv_cell(b.team_name),
                 _safe_csv_cell(b.amount_rupees),
-                _safe_csv_cell(captured_payment.razorpay_payment_id if captured_payment else ''),
+            ]
+            if include_finance_fields:
+                row.append(_safe_csv_cell(captured_payment.razorpay_payment_id if captured_payment else ''))
+            row.extend([
                 _safe_csv_cell(ticket.ticket_code if ticket else ''),
                 _safe_csv_cell(ticket.status if ticket else ''),
                 _safe_csv_cell(len(members)),
@@ -291,6 +300,7 @@ class AdminBookingExportCSVView(APIView):
                 _safe_csv_cell(roster),
                 _safe_csv_cell(b.created_at.isoformat()),
             ])
+            writer.writerow(row)
 
         return response
 
@@ -349,7 +359,7 @@ def _build_manual_review_reason(
 FINANCE_REDACTED_AUDIT_ACTIONS = frozenset({
     'BOOKING_INVESTIGATION_NOTE',
     'FINANCIAL_EVENT_ACKNOWLEDGED',
-    'PAYMENT_STALE_GENERATION_MANUAL_REVIEW',
+    'STALE_GENERATION_PAYMENT_CAPTURED_MANUAL_REVIEW',
 })
 
 _RAZORPAY_ID_RE = re.compile(r'\b(?:order|pay|rfnd|disp|evt)_[A-Za-z0-9_-]{4,}\b')

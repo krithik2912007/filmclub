@@ -20,6 +20,7 @@ import {
 } from '../../lib/api-client';
 import {
   type AdminRouteState,
+  formatLastCleanReconcile,
   getOverviewEndpointPlan,
   mergeOverviewHealthData,
 } from './adminNavigation';
@@ -468,11 +469,7 @@ export const AdminOverviewPanel: React.FC<AdminOverviewPanelProps> = ({
                       Last Clean Reconcile
                     </div>
                     <div className="font-semibold">
-                      {telemetry.reconciliation.last_successful_run?.started_at
-                        ? new Date(
-                            telemetry.reconciliation.last_successful_run.started_at
-                          ).toLocaleTimeString()
-                        : 'Never'}
+                      {formatLastCleanReconcile(telemetry.reconciliation.last_successful_run)}
                     </div>
                   </button>
                   <button

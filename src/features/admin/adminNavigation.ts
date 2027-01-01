@@ -649,6 +649,16 @@ export function getOverviewEndpointPlan(user: AuthUser | null): OverviewEndpoint
   };
 }
 
+export function formatLastCleanReconcile(
+  run: { completed_at?: string | null; started_at?: string | null } | null | undefined
+): string {
+  const ts = run?.completed_at || run?.started_at;
+  if (!ts) return 'Never';
+  const parsed = new Date(ts);
+  if (Number.isNaN(parsed.getTime())) return 'Never';
+  return parsed.toLocaleTimeString();
+}
+
 export function mergeOverviewHealthData(
   paymentHealth: PaymentHealthResponse | null,
   opsHealth: AdminOpsHealthResponse | null

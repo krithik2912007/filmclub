@@ -489,6 +489,18 @@ export async function fetchAdminUsers(q = ''): Promise<AuthUser[]> {
   return apiRequest(`/api/admin/users/${qs}`);
 }
 
+export async function fetchAdminUsersPage(params?: {
+  q?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<AuthUser>> {
+  const qs = new URLSearchParams();
+  if (params?.q) qs.set('q', params.q);
+  qs.set('page', String(params?.page ?? 1));
+  qs.set('page_size', String(params?.page_size ?? 25));
+  return apiRequest(`/api/admin/users/?${qs.toString()}`);
+}
+
 export async function fetchAdminCoordinators(q = ''): Promise<EventCoordinatorSummary[]> {
   const qs = q ? `?q=${encodeURIComponent(q)}` : '';
   return apiRequest(`/api/admin/coordinators/${qs}`);
@@ -595,16 +607,37 @@ export async function acknowledgeFinancialEvent(
   });
 }
 
-export async function fetchFailedWebhooks(): Promise<{
-  count: number;
-  results: FailedWebhookRecord[];
-}> {
-  return apiRequest('/api/admin/payments/webhooks/failed/');
+export async function fetchFailedWebhooks(params?: {
+  state?: 'all' | 'active' | 'reviewed';
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<FailedWebhookRecord>> {
+  const qs = new URLSearchParams();
+  if (params?.state) qs.set('state', params.state);
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.page_size) qs.set('page_size', String(params.page_size));
+  const query = qs.toString();
+  return apiRequest(`/api/admin/payments/webhooks/failed/${query ? `?${query}` : ''}`);
 }
 
-export async function fetchReconciliationRuns(): Promise<{
-  count: number;
-  results: ReconciliationRunRecord[];
-}> {
-  return apiRequest('/api/admin/payments/reconciliation-runs/');
+export async function acknowledgeFailedWebhook(
+  webhookId: number,
+  reason: string
+): Promise<FailedWebhookRecord> {
+  await ensureCsrfCookie();
+  return apiRequest(`/api/admin/payments/webhooks/${webhookId}/acknowledge/`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function fetchReconciliationRuns(params?: {
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<ReconciliationRunRecord>> {
+  const qs = new URLSearchParams();
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.page_size) qs.set('page_size', String(params.page_size));
+  const query = qs.toString();
+  return apiRequest(`/api/admin/payments/reconciliation-runs/${query ? `?${query}` : ''}`);
 }

@@ -461,6 +461,8 @@ export interface PaymentHealthResponse {
   failed_webhooks: {
     total_error_or_unprocessed: number;
     unprocessed_count: number;
+    handled_unreviewed_count?: number;
+    reviewed_count?: number;
   };
   reconciliation: {
     active_registration: boolean;
@@ -492,6 +494,8 @@ export interface AuthorizedPaymentRecord {
   age_hours: number;
   hours_until_72h_refund: number;
   over_12h: boolean;
+  needs_capture_review?: boolean;
+  extended_age_48h?: boolean;
   approaching_72h_refund: boolean;
 }
 
@@ -543,6 +547,9 @@ export interface FailedWebhookRecord {
   processing_error: string;
   received_at: string | null;
   processed_at: string | null;
+  reviewed_at?: string | null;
+  reviewed_by_email?: string | null;
+  review_note?: string;
 }
 
 export interface BookingInvestigationPayment {

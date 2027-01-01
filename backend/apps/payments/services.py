@@ -570,10 +570,14 @@ def reconcile_single_booking_outside_lock(*, booking_id) -> dict[str, Any]:
                 continue
 
             if captured:
-                if (
-                    int(captured.get('amount', -1)) == payment.amount_paise
-                    and captured.get('currency') == payment.currency
-                ):
+                raw_captured_amount = captured.get('amount')
+                captured_currency = str(captured.get('currency') or '').strip()
+                try:
+                    captured_amount = int(raw_captured_amount)
+                except (TypeError, ValueError):
+                    captured_amount = -1
+
+                if captured_amount == payment.amount_paise and captured_currency == payment.currency:
                     updated_booking, updated_payment = _confirm_locked_booking(
                         event=event,
                         booking=booking,
@@ -588,6 +592,84 @@ def reconcile_single_booking_outside_lock(*, booking_id) -> dict[str, Any]:
                         stats['manual_review'] += 1
                     elif updated_booking.status == Booking.Status.CONFIRMED:
                         stats['confirmed'] += 1
+                else:
+                    # Captured payment amount/currency mismatch MUST NEVER be silently skipped.
+                    # Move payment & non-confirmed booking to manual review and record an idempotent
+                    # FinancialEvent + AuditLog without auto-confirming, refunding, or cancelling.
+                    captured_id = str(captured.get('id') or '').strip()
+                    mismatch_kind = (
+                        'currency' if captured_amount == payment.amount_paise else 'amount'
+                    )
+                    mismatch_reason = (
+                        f'Reconciliation captured {mismatch_kind} mismatch: gateway returned '
+                        f'{captured_amount} {captured_currency or "UNKNOWN"}, expected '
+                        f'{payment.amount_paise} {payment.currency}.'
+                    )[:500]
+                    now_mismatch = timezone.now()
+                    if payment.status != Payment.Status.MANUAL_REVIEW:
+                        payment.status = Payment.Status.MANUAL_REVIEW
+                        if captured_id and not Payment.objects.filter(
+                            razorpay_payment_id=captured_id
+                        ).exclude(pk=payment.pk).exists():
+                            payment.razorpay_payment_id = captured_id
+                        if captured.get('method'):
+                            payment.method = str(captured.get('method'))[:40]
+                        payment.failure_reason = mismatch_reason
+                        payment.raw_payload = captured
+                        payment.verified_at = now_mismatch
+                        payment.save()
+                    if booking.status != Booking.Status.CONFIRMED and booking.status != Booking.Status.MANUAL_REVIEW_REQUIRED:
+                        booking.status = Booking.Status.MANUAL_REVIEW_REQUIRED
+                        booking.save(update_fields=['status', 'updated_at'])
+
+                    ext_id = f'reconcile_mismatch:{payment.razorpay_order_id}:{captured_id or mismatch_kind}'[:120]
+                    _, fe_created = FinancialEvent.objects.get_or_create(
+                        external_event_id=ext_id,
+                        defaults={
+                            'payment': payment,
+                            'booking': booking,
+                            'event_type': f'reconciliation.{mismatch_kind}_mismatch',
+                            'gateway_entity_id': captured_id[:64],
+                            'razorpay_order_id': payment.razorpay_order_id,
+                            'razorpay_payment_id': captured_id[:64],
+                            'amount_paise': max(0, captured_amount) if captured_amount >= 0 else None,
+                            'currency': captured_currency[:8],
+                            'resolution_status': FinancialEvent.ResolutionStatus.UNRESOLVED,
+                            'payment_status_snapshot': payment.status,
+                            'summary': mismatch_reason,
+                            'raw_metadata': {
+                                'expected_amount_paise': payment.amount_paise,
+                                'expected_currency': payment.currency,
+                                'gateway_amount_paise': captured_amount if captured_amount >= 0 else None,
+                                'gateway_currency': captured_currency[:8],
+                                'booking_ref': booking.booking_ref,
+                                'source': 'reconciliation',
+                            },
+                        },
+                    )
+                    if fe_created:
+                        log_audit_event(
+                            actor=None,
+                            action=(
+                                'RECONCILIATION_CURRENCY_MISMATCH_MANUAL_REVIEW'
+                                if mismatch_kind == 'currency'
+                                else 'RECONCILIATION_AMOUNT_MISMATCH_MANUAL_REVIEW'
+                            ),
+                            target_type='Booking',
+                            target_id=str(booking.id),
+                            reason=mismatch_reason[:255],
+                            metadata={
+                                'booking_ref': booking.booking_ref,
+                                'razorpay_order_id': payment.razorpay_order_id,
+                                'razorpay_payment_id': captured_id,
+                                'expected_amount_paise': payment.amount_paise,
+                                'expected_currency': payment.currency,
+                                'gateway_amount_paise': captured_amount if captured_amount >= 0 else None,
+                                'gateway_currency': captured_currency[:8],
+                                'external_event_id': ext_id,
+                            },
+                        )
+                        stats['manual_review'] += 1
                 continue
 
             if authorized or in_flight:

@@ -138,10 +138,18 @@ def build_payment_ops_telemetry(*, now=None) -> dict[str, Any]:
     )
 
     failed_webhook_qs = WebhookEvent.objects.filter(
-        Q(processed=False) | ~Q(processing_error='')
+        Q(processed=False) | (~Q(processing_error='') & Q(reviewed_at__isnull=True))
     )
     failed_webhooks_count = int(failed_webhook_qs.count())
     unprocessed_webhooks_count = int(WebhookEvent.objects.filter(processed=False).count())
+    handled_unreviewed_webhooks_count = int(
+        WebhookEvent.objects.filter(processed=True, reviewed_at__isnull=True)
+        .exclude(processing_error='')
+        .count()
+    )
+    reviewed_webhooks_count = int(
+        WebhookEvent.objects.filter(reviewed_at__isnull=False).count()
+    )
     oldest_failed_webhook_at = (
         failed_webhook_qs.order_by('received_at').values_list('received_at', flat=True).first()
     )
@@ -301,10 +309,11 @@ def build_payment_ops_telemetry(*, now=None) -> dict[str, Any]:
         _append_alert(
             code='AUTHORIZED_PAYMENT_OVERDUE',
             severity='HIGH',
-            title='Authorized Payments Older Than 12 Hours (Approaching Gateway Auto-Refund)',
+            title='Authorized Payments Older Than 12 Hours (Capture Window Check Required)',
             detail=(
                 f'{authorized_over_12h} authorized uncaptured payment(s) exceed 12h '
-                f'(oldest: {oldest_auth_age_hours}h; Razorpay auto-refunds uncaptured payments after 72h).'
+                f'(oldest: {oldest_auth_age_hours}h). Verify capture and auto-refund timing '
+                'for the specific payment method in Razorpay Dashboard.'
             ),
             count=authorized_over_12h,
             earliest_dt=oldest_auth_at,
@@ -321,8 +330,11 @@ def build_payment_ops_telemetry(*, now=None) -> dict[str, Any]:
         _append_alert(
             code='WEBHOOK_PROCESSING_FAILED',
             severity='CRITICAL',
-            title='Webhook Processing Failures / Errors Recorded',
-            detail=f'{failed_webhooks_count} webhook event(s) failed or recorded processing errors ({unprocessed_webhooks_count} unprocessed).',
+            title='Webhook Processing Failures / Unreviewed Errors',
+            detail=(
+                f'{failed_webhooks_count} webhook event(s) require attention '
+                f'({unprocessed_webhooks_count} unprocessed, {handled_unreviewed_webhooks_count} handled unreviewed).'
+            ),
             count=failed_webhooks_count,
             earliest_dt=oldest_failed_webhook_at,
             latest_dt=failed_webhook_latest_at,
@@ -464,6 +476,8 @@ def build_payment_ops_telemetry(*, now=None) -> dict[str, Any]:
         'failed_webhooks': {
             'total_error_or_unprocessed': failed_webhooks_count,
             'unprocessed_count': unprocessed_webhooks_count,
+            'handled_unreviewed_count': handled_unreviewed_webhooks_count,
+            'reviewed_count': reviewed_webhooks_count,
         },
         'reconciliation': {
             'active_registration': active_registration,

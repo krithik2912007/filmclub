@@ -1,4 +1,5 @@
 import uuid
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from apps.bookings.models import Booking
@@ -67,6 +68,15 @@ class WebhookEvent(models.Model):
     payload = models.JSONField(default=dict)
     processed = models.BooleanField(default=False)
     processing_error = models.TextField(blank=True, default='')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_webhook_events',
+    )
+    review_note = models.CharField(max_length=255, blank=True, default='')
     received_at = models.DateTimeField(auto_now_add=True)
     processed_at = models.DateTimeField(null=True, blank=True)
 
@@ -75,6 +85,7 @@ class WebhookEvent(models.Model):
         indexes = [
             models.Index(fields=['event_type', 'processed']),
             models.Index(fields=['received_at']),
+            models.Index(fields=['processed', 'reviewed_at']),
         ]
 
     def __str__(self) -> str:

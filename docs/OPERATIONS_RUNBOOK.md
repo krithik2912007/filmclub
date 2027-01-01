@@ -323,3 +323,19 @@ Operators must verify these platform behaviours directly inside the **Render Das
 2. What **automated daily backup schedule & retention window** the selected paid PostgreSQL tier includes on Render (never rely solely on platform backups when preparing for festival weekend — keep off-machine `.dump` copies per Section 1).
 3. Whether Render's Singapore **Internal Database URL** works with `DB_SSL_REQUIRE=true` or requires `DB_SSL_REQUIRE=false` over private network — verify immediately during Step 6 isolated `/api/health/` smoke test.
 4. Whether external cron service IP / Cloudflare proxy headers alter `DRF_NUM_PROXIES` on the new Singapore Web Service URL — verify via `GET /api/admin/ops/health/` (`proxy_diagnostics`) during Step 11.
+
+---
+
+## 8. External Scheduled Cron Jobs (Authoritative Topology — Not IaC)
+
+`[PREVIEW]` — Active Singapore Preview API: `https://rec-film-fest-2027-api-sg.onrender.com` (legacy Oregon service `rec-film-fest-2027-api` is **suspended** and must NOT be reactivated).
+
+> **IaC vs External Scheduler Distinction:** These three jobs are managed directly inside the external scheduler (**cron-job.org**) — they are intentionally **not** duplicated as Render Cron services in [`render.preview.yaml`](../render.preview.yaml). Never create duplicate cron jobs targeting the same database.
+
+| External Job Name | Method & Endpoint | Auth Header | Internal Batch / Deadline | Expected Cadence | Responsibility |
+| --- | --- | --- | --- | --- | --- |
+| **`FF27 SG Reconcile`** | `POST /api/internal/payments/reconcile/` | `X-Cron-Secret: <INTERNAL_CRON_SECRET>` | `older_than_minutes=0`, `max_bookings=20`, `deadline_seconds=18.0` (advisory lock `2027012202`) | Every `≤ 15 min` during active registration (triggers `RECONCILIATION_STALE` if >15m) | Recovers ambiguous orders, checks open Razorpay orders outside DB locks, confirms captures, flags mismatches/conflicts to `MANUAL_REVIEW_REQUIRED` |
+| **`FF27 SG Outbox Flush`** | `POST /api/internal/outbox/flush/` | `X-Cron-Secret: <INTERNAL_CRON_SECRET>` | `max_items=10`, `deadline_seconds=18.0` (advisory lock `2027012201`) | Frequent (e.g., every 1–5 min) | Claims pending/retry-due/expired-lease `EmailOutbox` rows (60s lease) and sends via Brevo/Resend/Console |
+| **`FF27 SG Ops Alerts`** | `POST /api/internal/ops/alert-check/` | `X-Cron-Secret: <INTERNAL_CRON_SECRET>` | `cooldown=OPS_ALERT_COOLDOWN_MINUTES` (default `30m`, advisory lock `2027012203`) | Periodic (e.g., every 5–15 min) | Evaluates `build_payment_ops_telemetry()` and sends PII-free alerts directly to `OPS_ALERT_EMAILS` (bypassing `EMAIL_ALLOWED_RECIPIENTS` allowlist so participant preview safeguards cannot silence admin alerts) |
+
+**External Uptime Monitor:** UptimeRobot polls `GET /api/health/` (every 5 min) to keep the Singapore Preview API awake and alert independently on database or host outages.

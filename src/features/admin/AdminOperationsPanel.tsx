@@ -23,9 +23,10 @@ import type {
   ReconciliationRunRecord,
 } from '../../types/api';
 import {
+  acknowledgeFailedWebhook,
   acknowledgeFinancialEvent,
   fetchAdminBookings,
-  fetchAdminUsers,
+  fetchAdminUsersPage,
   fetchAuditLogs,
   fetchAuthorizedPayments,
   fetchFailedWebhooks,
@@ -45,6 +46,7 @@ import {
   type AdminOpsSubTab,
   type AdminRouteState,
   type AdminTab,
+  formatLastCleanReconcile,
 } from './adminNavigation';
 import { EscalationAlertCard, HealthyAlertBanner } from './EscalationAlertCard';
 import { BookingInvestigationPanel } from './BookingInvestigationPanel';
@@ -111,6 +113,8 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
 
   const [finance, setFinance] = useState<FinanceSummaryResponse | null>(null);
   const [users, setUsers] = useState<AuthUser[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersPage, setUsersPage] = useState(1);
   const [userSearch, setUserSearch] = useState(routeState.adminTab === 'roles' ? routeState.q : '');
   const [outbox, setOutbox] = useState<EmailOutboxItem[]>([]);
   const [outboxTotal, setOutboxTotal] = useState(0);
@@ -129,14 +133,28 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
   const [paymentHealth, setPaymentHealth] = useState<PaymentHealthResponse | null>(null);
   const [authorizedPayments, setAuthorizedPayments] = useState<AuthorizedPaymentRecord[]>([]);
   const [ambiguousAttempts, setAmbiguousAttempts] = useState<PaymentOrderAttemptRecord[]>([]);
+  const [attemptsTotal, setAttemptsTotal] = useState(0);
+  const [attemptsPage, setAttemptsPage] = useState(1);
   const [financialEvents, setFinancialEvents] = useState<FinancialEventRecord[]>([]);
+  const [finEventsTotal, setFinEventsTotal] = useState(0);
+  const [finEventsPage, setFinEventsPage] = useState(1);
   const [failedWebhooks, setFailedWebhooks] = useState<FailedWebhookRecord[]>([]);
+  const [webhooksTotal, setWebhooksTotal] = useState(0);
+  const [webhooksPage, setWebhooksPage] = useState(1);
+  const [webhooksStateFilter, setWebhooksStateFilter] = useState<'all' | 'active' | 'reviewed'>('all');
   const [reconcileRuns, setReconcileRuns] = useState<ReconciliationRunRecord[]>([]);
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [runsPage, setRunsPage] = useState(1);
 
   const [ackTarget, setAckTarget] = useState<FinancialEventRecord | null>(null);
   const [ackReason, setAckReason] = useState('');
   const [ackBusy, setAckBusy] = useState(false);
   const [ackError, setAckError] = useState('');
+
+  const [whAckTarget, setWhAckTarget] = useState<FailedWebhookRecord | null>(null);
+  const [whAckReason, setWhAckReason] = useState('');
+  const [whAckBusy, setWhAckBusy] = useState(false);
+  const [whAckError, setWhAckError] = useState('');
 
   const eventFilter = routeState.eventSlug;
   const statusFilter = routeState.status;
@@ -211,20 +229,25 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
         const [health, authRes, attRes, finRes, whRes, runsRes] = await Promise.all([
           fetchPaymentHealth(),
           fetchAuthorizedPayments(),
-          fetchPaymentOrderAttempts({ status: 'AMBIGUOUS', page_size: 25 }),
+          fetchPaymentOrderAttempts({ status: 'AMBIGUOUS', page: attemptsPage, page_size: 25 }),
           fetchFinancialEvents({
             resolution_status: finStatusFilter || undefined,
+            page: finEventsPage,
             page_size: 25,
           }),
-          fetchFailedWebhooks(),
-          fetchReconciliationRuns(),
+          fetchFailedWebhooks({ state: webhooksStateFilter, page: webhooksPage, page_size: 25 }),
+          fetchReconciliationRuns({ page: runsPage, page_size: 25 }),
         ]);
         setPaymentHealth(health);
         setAuthorizedPayments(authRes.results);
         setAmbiguousAttempts(attRes.results);
+        setAttemptsTotal(attRes.count);
         setFinancialEvents(finRes.results);
+        setFinEventsTotal(finRes.count);
         setFailedWebhooks(whRes.results);
+        setWebhooksTotal(whRes.count);
         setReconcileRuns(runsRes.results);
+        setRunsTotal(runsRes.count);
       } else {
         setPaymentHealth(null);
       }
@@ -236,14 +259,29 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
     } finally {
       setBusy(false);
     }
-  }, [isCoordinatorOnly, canAccessOutboxAndAudit, finStatusFilter]);
+  }, [
+    isCoordinatorOnly,
+    canAccessOutboxAndAudit,
+    finStatusFilter,
+    attemptsPage,
+    finEventsPage,
+    webhooksStateFilter,
+    webhooksPage,
+    runsPage,
+  ]);
 
   const loadUsers = useCallback(
-    async (qOverride?: string) => {
+    async (qOverride?: string, pageOverride?: number) => {
       if (!currentUser.is_super_or_tech_admin) return;
       setBusy(true);
       try {
-        setUsers(await fetchAdminUsers(qOverride ?? userSearch));
+        const res = await fetchAdminUsersPage({
+          q: qOverride ?? userSearch,
+          page: pageOverride ?? usersPage,
+          page_size: 25,
+        });
+        setUsers(res.results);
+        setUsersTotal(res.count);
       } catch (err) {
         setFeedback({
           type: 'err',
@@ -253,7 +291,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
         setBusy(false);
       }
     },
-    [currentUser.is_super_or_tech_admin, userSearch]
+    [currentUser.is_super_or_tech_admin, userSearch, usersPage]
   );
 
   const loadOutboxAndAudit = useCallback(
@@ -351,6 +389,31 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
       currentRole: user.role,
       nextRole,
     });
+  };
+
+  const handleConfirmWebhookAck = async () => {
+    if (!whAckTarget) return;
+    const trimmed = whAckReason.trim();
+    if (!trimmed) {
+      setWhAckError('Provide a brief review note before marking this handled webhook reviewed.');
+      return;
+    }
+    setWhAckBusy(true);
+    setWhAckError('');
+    try {
+      await acknowledgeFailedWebhook(whAckTarget.id, trimmed);
+      setFeedback({
+        type: 'ok',
+        msg: `Marked webhook ${whAckTarget.event_id} as reviewed. Original error and audit record preserved.`,
+      });
+      setWhAckTarget(null);
+      setWhAckReason('');
+      await loadFinance();
+    } catch (err) {
+      setWhAckError(err instanceof Error ? err.message : 'Failed to mark webhook reviewed.');
+    } finally {
+      setWhAckBusy(false);
+    }
   };
 
   const handleConfirmRoleChange = async () => {
@@ -652,7 +715,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                           </p>
                           <p className="text-[11px] text-[#111111]/65">
                             <span className="font-mono text-[9.5px] text-[#891A20] uppercase mr-1">
-                              TEAM LEADER:
+                              {b.booking_type === 'INDIVIDUAL' ? 'PARTICIPANT:' : 'TEAM LEADER:'}
                             </span>
                             {b.members.find((m) => m.is_leader)?.full_name ||
                               b.members[0]?.full_name}{' '}
@@ -1060,11 +1123,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                 >
                   <span className="font-eyebrow text-[#111111]/60">LAST CLEAN RECONCILE</span>
                   <p className="mt-1 font-mono text-[13px] font-semibold">
-                    {paymentHealth.reconciliation.last_successful_run?.completed_at
-                      ? new Date(
-                          paymentHealth.reconciliation.last_successful_run.completed_at
-                        ).toLocaleTimeString()
-                      : 'Never'}
+                    {formatLastCleanReconcile(paymentHealth.reconciliation.last_successful_run)}
                   </p>
                   <p className="font-mono text-[10px] text-[#111111]/65">
                     {paymentHealth.reconciliation.latest_error_run
@@ -1191,13 +1250,31 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                   {opsInspectorTab === 'financial' && (
                     <select
                       value={finStatusFilter}
-                      onChange={(e) => onNavigate({ finStatus: e.target.value }, false)}
+                      onChange={(e) => {
+                        setFinEventsPage(1);
+                        onNavigate({ finStatus: e.target.value }, false);
+                      }}
                       className="border border-[#111111]/35 bg-white px-2 py-1 text-[11px]"
                     >
                       <option value="">All Resolution Statuses</option>
                       <option value="LINKED">LINKED</option>
                       <option value="UNRESOLVED">UNRESOLVED</option>
                       <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
+                    </select>
+                  )}
+
+                  {opsInspectorTab === 'webhooks' && (
+                    <select
+                      value={webhooksStateFilter}
+                      onChange={(e) => {
+                        setWebhooksPage(1);
+                        setWebhooksStateFilter(e.target.value as 'all' | 'active' | 'reviewed');
+                      }}
+                      className="border border-[#111111]/35 bg-white px-2 py-1 text-[11px]"
+                    >
+                      <option value="all">All Recorded Errors</option>
+                      <option value="active">Active / Unreviewed</option>
+                      <option value="reviewed">Reviewed History</option>
                     </select>
                   )}
                 </div>
@@ -1212,7 +1289,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                           <th className="p-2.5">AMOUNT</th>
                           <th className="p-2.5">GEN</th>
                           <th className="p-2.5">AGE</th>
-                          <th className="p-2.5">72H DEADLINE</th>
+                          <th className="p-2.5">CAPTURE WINDOW</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#111111]/10 font-mono">
@@ -1248,13 +1325,19 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                                   {p.age_hours}h
                                 </span>
                               </td>
-                              <td className="p-2.5">
+                              <td className="p-2.5 font-sans">
                                 <span
                                   className={
-                                    p.approaching_72h_refund ? 'text-[#891A20] font-semibold' : ''
+                                    p.extended_age_48h || p.over_12h
+                                      ? 'text-[#891A20] font-semibold'
+                                      : 'text-[#111111]/70'
                                   }
                                 >
-                                  {p.hours_until_72h_refund}h left
+                                  {p.extended_age_48h
+                                    ? '48h+ — check Razorpay now'
+                                    : p.over_12h
+                                      ? '12h+ — verify in Razorpay'
+                                      : 'Verify method window in Razorpay'}
                                 </span>
                               </td>
                             </tr>
@@ -1399,12 +1482,13 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                           <th className="p-2.5">PROCESSED</th>
                           <th className="p-2.5">ERROR</th>
                           <th className="p-2.5">RECEIVED</th>
+                          <th className="p-2.5 text-right">REVIEW</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#111111]/10 font-mono">
                         {failedWebhooks.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="p-3 text-[#111111]/60 font-sans">
+                            <td colSpan={6} className="p-3 text-[#111111]/60 font-sans">
                               No failed or errored webhook deliveries recorded.
                             </td>
                           </tr>
@@ -1415,10 +1499,39 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                               <td className="p-2.5">{w.event_id}</td>
                               <td className="p-2.5">{w.processed ? 'YES' : 'NO'}</td>
                               <td className="p-2.5 text-[#891A20] font-sans">
-                                {w.processing_error || 'Unprocessed'}
+                                <div>{w.processing_error || 'Unprocessed'}</div>
+                                {w.reviewed_at && (
+                                  <div className="mt-0.5 text-[10.5px] text-emerald-800">
+                                    Reviewed {new Date(w.reviewed_at).toLocaleString()}
+                                    {w.review_note ? ` — ${w.review_note}` : ''}
+                                  </div>
+                                )}
                               </td>
                               <td className="p-2.5">
                                 {w.received_at ? new Date(w.received_at).toLocaleString() : '—'}
+                              </td>
+                              <td className="p-2.5 text-right">
+                                {w.processed && w.processing_error && !w.reviewed_at ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWhAckTarget(w);
+                                      setWhAckReason('');
+                                      setWhAckError('');
+                                    }}
+                                    className="border border-[#111111] px-2 py-0.5 text-[10px] uppercase hover:bg-[#111111] hover:text-[#F3F2EE] cursor-pointer whitespace-nowrap"
+                                  >
+                                    Mark Reviewed
+                                  </button>
+                                ) : w.reviewed_at ? (
+                                  <span className="text-[10px] uppercase text-emerald-800">
+                                    Reviewed
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] uppercase text-[#891A20]">
+                                    Unprocessed
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           ))
@@ -1481,6 +1594,44 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                     </table>
                   )}
                 </div>
+
+                {opsInspectorTab !== 'authorized' && (() => {
+                  const pager =
+                    opsInspectorTab === 'attempts'
+                      ? { page: attemptsPage, total: attemptsTotal, setPage: setAttemptsPage }
+                      : opsInspectorTab === 'financial'
+                        ? { page: finEventsPage, total: finEventsTotal, setPage: setFinEventsPage }
+                        : opsInspectorTab === 'webhooks'
+                          ? { page: webhooksPage, total: webhooksTotal, setPage: setWebhooksPage }
+                          : { page: runsPage, total: runsTotal, setPage: setRunsPage };
+                  const pageCount = Math.max(1, Math.ceil(pager.total / 25));
+                  if (pager.total <= 25 && pager.page === 1) return null;
+                  return (
+                    <div className="flex items-center justify-between pt-1 text-[11px] font-mono">
+                      <span className="text-[#111111]/65">
+                        Page {pager.page} of {pageCount} · {pager.total} total
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || pager.page <= 1}
+                          onClick={() => pager.setPage((p) => Math.max(1, p - 1))}
+                          className="border border-[#111111]/35 px-2.5 py-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || pager.page >= pageCount}
+                          onClick={() => pager.setPage((p) => p + 1)}
+                          className="border border-[#111111]/35 px-2.5 py-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1515,7 +1666,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-[#891A20]" />
               <span className="font-eyebrow text-[#111111]">
-                ROLE-BASED ACCESS CONTROL (SUPER / TECH ADMIN) · {users.length} USER(S)
+                ROLE-BASED ACCESS CONTROL (SUPER / TECH ADMIN) · {usersTotal} USER(S)
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -1526,8 +1677,9 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
+                    setUsersPage(1);
                     onNavigate({ q: userSearch.trim() }, false);
-                    void loadUsers(userSearch.trim());
+                    void loadUsers(userSearch.trim(), 1);
                   }
                 }}
                 placeholder="Search email or name..."
@@ -1536,8 +1688,9 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setUsersPage(1);
                   onNavigate({ q: userSearch.trim() }, false);
-                  void loadUsers(userSearch.trim());
+                  void loadUsers(userSearch.trim(), 1);
                 }}
                 className="bg-[#111111] px-3 py-1.5 text-[12px] text-[#F3F2EE] cursor-pointer"
               >
@@ -1640,6 +1793,31 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
               </tbody>
             </table>
           </div>
+          {usersTotal > 25 && (
+            <div className="flex items-center justify-between text-[11px] font-mono">
+              <span className="text-[#111111]/65">
+                Page {usersPage} of {Math.max(1, Math.ceil(usersTotal / 25))} · {usersTotal} total
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy || usersPage <= 1}
+                  onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+                  className="border border-[#111111]/35 px-2.5 py-1 disabled:opacity-40 cursor-pointer"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || usersPage >= Math.ceil(usersTotal / 25)}
+                  onClick={() => setUsersPage((p) => p + 1)}
+                  className="border border-[#111111]/35 px-2.5 py-1 disabled:opacity-40 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1962,6 +2140,33 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
             setAckTarget(null);
             setAckReason('');
             setAckError('');
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(whAckTarget)}
+        title="Mark Handled Webhook Error Reviewed"
+        description={
+          whAckTarget
+            ? `Mark handled webhook ${whAckTarget.event_type} (${whAckTarget.event_id}) as reviewed? This preserves the original webhook record and error permanently and never retries or reprocesses the webhook. Any unresolved FinancialEvent or MANUAL_REVIEW_REQUIRED booking stays active.`
+            : ''
+        }
+        confirmLabel="Mark Reviewed"
+        variant="primary"
+        loading={whAckBusy}
+        error={whAckError}
+        reasonLabel="Review note (required)"
+        reasonPlaceholder="e.g. Confirmed rejected mismatch is linked to unresolved FinancialEvent and escalated to finance..."
+        reasonValue={whAckReason}
+        reasonRequired
+        onReasonChange={setWhAckReason}
+        onConfirm={() => void handleConfirmWebhookAck()}
+        onCancel={() => {
+          if (!whAckBusy) {
+            setWhAckTarget(null);
+            setWhAckReason('');
+            setWhAckError('');
           }
         }}
       />

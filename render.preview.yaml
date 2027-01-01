@@ -1,6 +1,10 @@
 # Isolated Render configuration for REC Film Fest 2027 (Preview Instance)
 # Branch: desktop-prologue-preview
 # Does NOT modify or reference existing production service frames-27-film-club-rec.
+# Active Preview API is deployed in Singapore: rec-film-fest-2027-api-sg.
+# Legacy Oregon service rec-film-fest-2027-api is SUSPENDED — do NOT reactivate it.
+# Scheduled cron jobs (FF27 SG Reconcile, FF27 SG Outbox Flush, FF27 SG Ops Alerts)
+# are managed externally via cron-job.org (NOT defined as Render cron services here).
 
 databases:
   - name: rec-film-fest-2027-db
@@ -10,10 +14,11 @@ databases:
 
 services:
   - type: web
-    name: rec-film-fest-2027-api
+    name: rec-film-fest-2027-api-sg
     runtime: python
     rootDir: backend
     branch: desktop-prologue-preview
+    region: singapore
     plan: free
     buildCommand: pip install -r requirements/production.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
     startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60
@@ -38,7 +43,7 @@ services:
       - key: APP_DISPLAY_NAME
         value: REC Film Fest 2027
       - key: ALLOWED_HOSTS
-        value: rec-film-fest-2027-api.onrender.com
+        value: rec-film-fest-2027-api-sg.onrender.com
       - key: CORS_ALLOWED_ORIGINS
         value: https://rec-film-fest-2027.onrender.com
       - key: CSRF_TRUSTED_ORIGINS
@@ -61,6 +66,16 @@ services:
         value: noreply@filmclubrec.edu
       - key: EMAIL_ALLOWED_RECIPIENTS
         value: ""
+      - key: INTERNAL_CRON_SECRET
+        sync: false
+      - key: OPS_ALERT_EMAILS
+        sync: false
+      - key: OPS_ALERT_COOLDOWN_MINUTES
+        value: "30"
+      - key: EMAIL_ASYNC_DISPATCH_ONLY
+        value: "false"
+      - key: EMAIL_PROVIDER_TIMEOUT_SECONDS
+        value: "5.0"
       - key: CLOUDINARY_URL
         sync: false
 
@@ -73,7 +88,7 @@ services:
     pullRequestPreviewsEnabled: false
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://rec-film-fest-2027-api.onrender.com
+        value: https://rec-film-fest-2027-api-sg.onrender.com
       - key: VITE_APP_TITLE
         value: REC Film Fest 2027
     headers:
