@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -60,23 +60,51 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
+  const onLogoutRef = useRef(onLogout);
+  const onUserRefreshedRef = useRef(onUserRefreshed);
+  const inFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    onLogoutRef.current = onLogout;
+    onUserRefreshedRef.current = onUserRefreshed;
+  }, [onLogout, onUserRefreshed]);
+
+  useEffect(() => {
+    setProfile(currentUser);
+  }, [currentUser]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const loadProfile = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setRefreshing(true);
     setError('');
     try {
       const res = await fetchMe();
+      if (!mountedRef.current) return;
       if (!res.authenticated || !res.user) {
-        onLogout();
+        onLogoutRef.current();
         return;
       }
       setProfile(res.user);
-      onUserRefreshed(res.user);
+      onUserRefreshedRef.current(res.user);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : 'Unable to refresh profile information.');
     } finally {
-      setRefreshing(false);
+      inFlightRef.current = false;
+      if (mountedRef.current) {
+        setRefreshing(false);
+      }
     }
-  }, [onLogout, onUserRefreshed]);
+  }, []);
 
   useEffect(() => {
     void loadProfile();

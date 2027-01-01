@@ -628,6 +628,43 @@ export function App() {
     [syncBrowserUrl]
   );
 
+  const handleProfileUserRefreshed = useCallback((user: AuthUser) => {
+    setCurrentUser((prev) => {
+      if (
+        prev &&
+        prev.id === user.id &&
+        prev.email === user.email &&
+        prev.full_name === user.full_name &&
+        prev.phone === user.phone &&
+        prev.role === user.role &&
+        prev.is_verified === user.is_verified &&
+        prev.is_staff === user.is_staff &&
+        prev.is_superuser === user.is_superuser &&
+        prev.is_event_admin === user.is_event_admin &&
+        prev.is_finance_admin === user.is_finance_admin &&
+        prev.is_super_or_tech_admin === user.is_super_or_tech_admin &&
+        prev.is_operations_staff === user.is_operations_staff &&
+        prev.is_checkin_staff === user.is_checkin_staff
+      ) {
+        return prev;
+      }
+      return user;
+    });
+  }, []);
+
+  const handleProfileLogout = useCallback(() => {
+    setCurrentUser(null);
+    setAuthSessionNotice(null);
+    setAuthEpoch((n) => n + 1);
+    setActiveView('events');
+    syncBrowserUrl('events', DEFAULT_ADMIN_ROUTE, '', true);
+  }, [syncBrowserUrl]);
+
+  const handleProfileClose = useCallback(() => {
+    setActiveView('events');
+    syncBrowserUrl('events', DEFAULT_ADMIN_ROUTE, '', true);
+  }, [syncBrowserUrl]);
+
   const handleOpenScannerFromAdmin = useCallback(
     (eventSlug = '') => {
       setScannerEventSlug(eventSlug);
@@ -911,7 +948,7 @@ export function App() {
           <ProfileView
             key={`profile-${currentUser.id}-${currentUser.role}-${authEpoch}`}
             currentUser={currentUser}
-            onUserRefreshed={(user) => setCurrentUser(user)}
+            onUserRefreshed={handleProfileUserRefreshed}
             onOpenBookings={() => handleSelectView('bookings')}
             onOpenCheckIn={
               currentUser.is_checkin_staff ? () => handleSelectView('checkin') : undefined
@@ -919,17 +956,8 @@ export function App() {
             onOpenAdmin={
               currentUser.is_operations_staff ? () => handleSelectView('admin') : undefined
             }
-            onLogout={() => {
-              setCurrentUser(null);
-              setAuthSessionNotice(null);
-              setAuthEpoch((n) => n + 1);
-              setActiveView('events');
-              syncBrowserUrl('events', DEFAULT_ADMIN_ROUTE, '', true);
-            }}
-            onClose={() => {
-              setActiveView('events');
-              syncBrowserUrl('events', DEFAULT_ADMIN_ROUTE, '', true);
-            }}
+            onLogout={handleProfileLogout}
+            onClose={handleProfileClose}
           />
         )}
       </AnimatePresence>
