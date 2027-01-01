@@ -5,7 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from django.db import DatabaseError, connections
+from django.db import DatabaseError, connections, transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -371,19 +371,30 @@ def test_concurrent_http_sync_payment_requests_never_duplicate_tickets_or_emails
         reservation_generation=1,
     )
 
+    from apps.payments import services as payment_services
+
     barrier = threading.Barrier(4)
+    captured_committed = threading.Event()
     call_idx = {'n': 0}
     idx_lock = threading.Lock()
+    real_confirm_locked_booking = payment_services._confirm_locked_booking
+
+    def _confirm_and_signal(*args, **kwargs):
+        result = real_confirm_locked_booking(*args, **kwargs)
+        transaction.on_commit(captured_committed.set)
+        return result
 
     def _racy_gateway_payments(order_id):
         with idx_lock:
             call_idx['n'] += 1
             idx = call_idx['n']
-        # Thread 1 sees captured immediately; another returns stale failed after slight lag!
+        # Thread 1 sees captured immediately; other threads wait until the captured
+        # confirmation commits, then return a delayed stale failed payload.
         if idx == 1:
             return [
                 {'id': 'pay_PC_SYNC_CONC', 'status': 'captured', 'amount': 35000, 'currency': 'INR', 'method': 'upi'}
             ]
+        assert captured_committed.wait(timeout=5.0), 'Timed out waiting for captured confirmation commit.'
         return [{'id': 'pay_PC_SYNC_OLD_FAIL', 'status': 'failed', 'error_description': 'late fail noise'}]
 
     def _owner_sync():
@@ -404,7 +415,9 @@ def test_concurrent_http_sync_payment_requests_never_duplicate_tickets_or_emails
         finally:
             connections.close_all()
 
-    with patch('apps.payments.services.fetch_order_payments', side_effect=_racy_gateway_payments), patch(
+    with patch('apps.payments.services._confirm_locked_booking', side_effect=_confirm_and_signal), patch(
+        'apps.payments.services.fetch_order_payments', side_effect=_racy_gateway_payments
+    ), patch(
         'apps.payments.services.create_razorpay_order',
         side_effect=AssertionError('Concurrent sync-payment must NEVER create orders!'),
     ):
