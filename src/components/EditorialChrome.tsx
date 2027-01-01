@@ -42,7 +42,7 @@ const QuoteColumn: React.FC<{ quote: PullQuote; delayBase: number; className?: s
   className = '',
 }) => (
   <div
-    className={`flex flex-col items-center text-center gap-2 sm:gap-2.5 max-w-[min(92vw,560px)] bg-[#F3F2EE]/82 backdrop-blur-[6px] border border-[#111111]/10 px-4 py-2 sm:px-6 sm:py-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.06)] [@media(orientation:landscape)_and_(max-height:560px)]:px-3 [@media(orientation:landscape)_and_(max-height:560px)]:py-1.5 ${className}`}
+    className={`flex flex-col items-center text-center gap-2 sm:gap-2.5 max-w-[min(92vw,560px)] px-2 ${className}`}
   >
     <motion.div
       initial={{ opacity: 0, scale: 0.88 }}
@@ -245,12 +245,12 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
         </AnimatePresence>
       </motion.aside>
 
-      {/* BOTTOM TAGLINE / HERO QUOTE (sourced directly from Event.tagline; hidden when empty) */}
+      {/* BOTTOM TAGLINE / HERO QUOTE (out-of-flow so disc never shifts; standalone typography) */}
       {quotes.length > 0 && (
         <motion.div
           animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
           transition={{ duration: 0.2 }}
-          className="order-3 flex pointer-events-none z-40 w-full flex-col items-center justify-end pb-20 md:pb-5 px-4 [@media(orientation:landscape)_and_(max-height:560px)]:pb-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:pt-1 [@media(orientation:landscape)_and_(max-height:560px)]:pl-[230px]"
+          className="pointer-events-none absolute inset-x-0 bottom-[74px] md:bottom-5 z-40 flex w-full flex-col items-center justify-end px-4 [@media(orientation:landscape)_and_(max-height:560px)]:bottom-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:pl-[230px]"
         >
           <AnimatePresence mode="popLayout" initial={false}>
             {!isSettling && (

@@ -802,7 +802,7 @@ export function App() {
               isPrimaryHeading={activeView === 'events'}
             />
 
-            <div className="order-2 relative flex-1 md:flex-none md:absolute md:inset-0 z-20 flex items-center justify-center pb-16 md:pb-0 min-h-[280px] md:min-h-0">
+            <div className="order-2 relative flex-1 md:flex-none md:absolute md:inset-0 z-20 flex items-center justify-center pb-[152px] md:pb-0 min-h-[260px] md:min-h-0">
               <DiscCarousel
                 events={events}
                 activeIndex={activeIndex}
