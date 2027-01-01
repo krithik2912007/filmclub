@@ -12,8 +12,8 @@ from apps.bookings.services import annotate_event_occupancy
 from common.permissions import IsEventAdmin, IsSuperOrTechAdmin, is_coordinator_only
 from common.throttling import ResilientScopedRateThrottle
 
-from .models import Event
-from .serializers import EventAdminSerializer, EventPublicSerializer
+from .models import Event, FestivalSiteSettings
+from .serializers import EventAdminSerializer, EventPublicSerializer, FestivalSiteSettingsSerializer
 
 User = get_user_model()
 PUBLIC_BROWSER_CACHE_CONTROL = 'private, max-age=15, stale-while-revalidate=30'
@@ -96,6 +96,58 @@ class PublicScheduleView(APIView):
         })
         response['Cache-Control'] = PUBLIC_BROWSER_CACHE_CONTROL
         return response
+
+
+class PublicSiteSettingsView(APIView):
+    """Public site-wide responsive homepage background URLs."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        settings_obj = FestivalSiteSettings.get_solo()
+        serializer = FestivalSiteSettingsSerializer(settings_obj, context={'request': request})
+        response = Response(serializer.data)
+        response['Cache-Control'] = PUBLIC_BROWSER_CACHE_CONTROL
+        return response
+
+
+class AdminSiteSettingsView(APIView):
+    """Admin-only (Super/Tech Admin) management of responsive homepage background images."""
+
+    permission_classes = [IsSuperOrTechAdmin]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'admin_write'
+
+    def get(self, request):
+        settings_obj = FestivalSiteSettings.get_solo()
+        serializer = FestivalSiteSettingsSerializer(settings_obj, context={'request': request})
+        return Response(serializer.data)
+
+    def patch(self, request):
+        settings_obj = FestivalSiteSettings.get_solo()
+        serializer = FestivalSiteSettingsSerializer(
+            settings_obj,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+        log_audit_event(
+            actor=request.user,
+            action='SITE_SETTINGS_UPDATED',
+            target_type='FestivalSiteSettings',
+            target_id=str(updated.pk),
+            metadata={
+                'has_desktop_bg': bool(updated.homepage_bg_desktop),
+                'has_mobile_bg': bool(updated.homepage_bg_mobile),
+            },
+        )
+        return Response(
+            FestivalSiteSettingsSerializer(updated, context={'request': request}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class AdminCoordinatorListView(APIView):

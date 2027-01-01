@@ -70,9 +70,12 @@ export const DiscCarousel: React.FC<DiscCarouselProps> = ({
   onSettleChange,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
-  const [viewportWidth, setViewportWidth] = useState<number>(
-    typeof window !== 'undefined' ? window.innerWidth : 1440
-  );
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    height: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+  const viewportWidth = viewportSize.width;
+  const viewportHeight = viewportSize.height;
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [keyboardHalo, setKeyboardHalo] = useState<boolean>(false);
   const keyboardHaloTimerRef = useRef<number | null>(null);
@@ -160,7 +163,8 @@ export const DiscCarousel: React.FC<DiscCarouselProps> = ({
   });
 
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
+    const onResize = () =>
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -565,14 +569,17 @@ export const DiscCarousel: React.FC<DiscCarouselProps> = ({
     }
   };
 
-  const isMobile = viewportWidth < 768;
-  const isTablet = viewportWidth >= 768 && viewportWidth < 1100;
+  const isShortLandscape = viewportHeight <= 560 && viewportWidth > viewportHeight;
+  const isMobile = !isShortLandscape && viewportWidth < 768;
+  const isTablet = !isShortLandscape && viewportWidth >= 768 && viewportWidth < 1100;
 
-  const discSize = isMobile
-    ? Math.min(268, Math.max(222, viewportWidth * 0.62))
-    : isTablet
-      ? 370
-      : Math.min(525, Math.max(410, viewportWidth * 0.36));
+  const discSize = isShortLandscape
+    ? Math.min(198, Math.max(148, viewportHeight * 0.48))
+    : isMobile
+      ? Math.min(268, Math.max(222, viewportWidth * 0.62))
+      : isTablet
+        ? 370
+        : Math.min(525, Math.max(410, viewportWidth * 0.36));
 
   const flowLeanDeg = (simState.flowRad * 180) / Math.PI;
   const flowDipPx = simState.flowDip * 340;
@@ -620,6 +627,40 @@ export const DiscCarousel: React.FC<DiscCarouselProps> = ({
                   ? 0
                   : absM > 1.05
                     ? Math.max(0, 1 - (absM - 1.05) / 0.33)
+                    : 1;
+          } else if (isShortLandscape) {
+            // Compact landscape perspective arc: hero center disc + right next peek, keeping left metadata rail completely clear
+            const hSpan = Math.max(205, Math.min(255, viewportWidth * 0.27));
+            const centerShiftX = Math.min(118, Math.max(76, viewportWidth * 0.13));
+            const centerLiftY = -12;
+
+            translateX =
+              centerShiftX +
+              (m >= 0
+                ? m * hSpan * 1.02
+                : m * hSpan * 0.96) +
+              wipe.push * 16;
+            translateY =
+              centerLiftY +
+              (-m * 18 - m * absM * 6) +
+              flowDipPx * 0.25;
+            translateZ = m * 55 - absM * 22;
+
+            scale =
+              m >= 0
+                ? 1 + Math.min(m, 1.2) * 0.06
+                : Math.max(0.68, 1 + m * 0.22);
+
+            rotateX = 18 - m * 2.5;
+            rotateY = -24 + m * 6 + flowLeanDeg * 0.5 + wipe.spin * 16;
+            rotateZ = -4 + m * 2 - flowLeanDeg * FLOW_BANK * 0.5;
+            opacity =
+              m < -0.58 || m > 1.35
+                ? 0
+                : m < -0.25
+                  ? Math.max(0, (m + 0.58) / 0.33)
+                  : m > 1.05
+                    ? Math.max(0, 1 - (m - 1.05) / 0.3)
                     : 1;
           } else {
             // Desktop curved 4-disc perspective arc (m = -2 peeking left, +1 projecting larger top-right edge)

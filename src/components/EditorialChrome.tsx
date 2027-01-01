@@ -135,7 +135,7 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
       <motion.aside
         animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
         transition={{ duration: 0.22 }}
-        className="order-1 pointer-events-auto z-40 w-full md:max-w-[275px] lg:max-w-[300px] px-3 pt-1 sm:px-5 sm:pt-1"
+        className="order-1 pointer-events-auto z-40 w-full md:max-w-[275px] lg:max-w-[300px] px-3 pt-1 sm:px-5 sm:pt-1 [@media(orientation:landscape)_and_(max-height:560px)]:max-w-[248px] [@media(orientation:landscape)_and_(max-height:560px)]:pt-2 [@media(orientation:landscape)_and_(max-height:560px)]:pb-2 [@media(orientation:landscape)_and_(max-height:560px)]:bg-[#F3F2EE]/80 [@media(orientation:landscape)_and_(max-height:560px)]:backdrop-blur-[2px] [@media(orientation:landscape)_and_(max-height:560px)]:rounded-br-md"
       >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
@@ -143,14 +143,14 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
             initial={{ opacity: 1 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.14 } }}
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-2 [@media(orientation:landscape)_and_(max-height:560px)]:gap-1"
           >
             <div className="overflow-hidden">
               <motion.h1
                 initial={{ y: '110%' }}
                 animate={{ y: '0%' }}
                 transition={{ duration: 0.44, ease: [0.32, 0.72, 0, 1] }}
-                className="font-serif-display text-[28px] lg:text-[31px] uppercase text-[#111111]"
+                className="font-serif-display text-[28px] lg:text-[31px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[20px] [@media(orientation:landscape)_and_(max-height:560px)]:leading-[1.05] uppercase text-[#111111]"
               >
                 {event.official_name}
               </motion.h1>
@@ -158,7 +158,10 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
 
             <div className="flex flex-col">
               {rows.map((row, idx) => (
-                <div key={row.label} className="relative flex items-start justify-between gap-4 py-[6px]">
+                <div
+                  key={row.label}
+                  className="relative flex items-start justify-between gap-4 py-[6px] [@media(orientation:landscape)_and_(max-height:560px)]:gap-2 [@media(orientation:landscape)_and_(max-height:560px)]:py-[3px]"
+                >
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: 1 }}
@@ -230,7 +233,7 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
       <motion.div
         animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
         transition={{ duration: 0.2 }}
-        className="order-3 hidden md:flex pointer-events-none z-40 w-full flex-col items-center justify-end pb-5 px-4"
+        className="order-3 hidden md:flex pointer-events-none z-40 w-full flex-col items-center justify-end pb-5 px-4 [@media(orientation:landscape)_and_(max-height:560px)]:pb-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:pt-1 [@media(orientation:landscape)_and_(max-height:560px)]:pl-[230px]"
       >
         <AnimatePresence mode="popLayout" initial={false}>
           {!isSettling && (
@@ -239,11 +242,19 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.14 } }}
-              className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-12"
+              className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-12 [@media(orientation:landscape)_and_(max-height:560px)]:gap-4"
             >
-              <QuoteColumn quote={quotes[0]} delayBase={0.02} />
+              <QuoteColumn
+                quote={quotes[0]}
+                delayBase={0.02}
+                className="[@media(orientation:landscape)_and_(max-height:560px)]:gap-1 [@media(orientation:landscape)_and_(max-height:560px)]:[&_.font-pullquote]:text-[13.5px] [@media(orientation:landscape)_and_(max-height:560px)]:[&_.font-pullquote]:leading-tight"
+              />
               {quotes[1] && (
-                <QuoteColumn quote={quotes[1]} delayBase={0.08} className="hidden sm:flex" />
+                <QuoteColumn
+                  quote={quotes[1]}
+                  delayBase={0.08}
+                  className="hidden sm:flex [@media(orientation:landscape)_and_(max-height:560px)]:hidden"
+                />
               )}
             </motion.div>
           )}

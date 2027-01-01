@@ -16,6 +16,7 @@ import type {
   EventCoordinatorSummary,
   FailedWebhookRecord,
   FestivalEvent,
+  FestivalSiteSettings,
   FinanceSummaryResponse,
   FinancialEventRecord,
   PaginatedResponse,
@@ -191,6 +192,22 @@ export async function fetchPublicEvents(): Promise<FestivalEvent[]> {
 
 export async function fetchPublicSchedule(): Promise<ScheduleResponse> {
   return apiRequest('/api/schedule/');
+}
+
+export async function fetchPublicSiteSettings(): Promise<FestivalSiteSettings> {
+  return apiRequest('/api/site-settings/');
+}
+
+export async function fetchAdminSiteSettings(): Promise<FestivalSiteSettings> {
+  return apiRequest('/api/admin/site-settings/');
+}
+
+export async function updateAdminSiteSettings(formData: FormData): Promise<FestivalSiteSettings> {
+  await ensureCsrfCookie();
+  return apiRequest('/api/admin/site-settings/', {
+    method: 'PATCH',
+    body: formData,
+  });
 }
 
 export async function fetchAdminEvents(): Promise<FestivalEvent[]> {

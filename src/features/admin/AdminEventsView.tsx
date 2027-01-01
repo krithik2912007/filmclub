@@ -6,8 +6,10 @@ import {
   Eye,
   Image as ImageIcon,
   LogOut,
+  Monitor,
   Plus,
   Search,
+  Smartphone,
   Trash2,
   Upload,
   X,
@@ -21,6 +23,7 @@ import type {
   EventCoordinatorSummary,
   FestivalDay,
   FestivalEvent,
+  FestivalSiteSettings,
   JudgingCriterion,
   RegistrationMode,
   TitleFont,
@@ -36,7 +39,12 @@ import {
 } from '../../lib/api-client';
 import { BluRayDisc } from '../../components/BluRayDisc';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ResponsiveBackdropPicture } from '../../components/ResponsiveBackdropPicture';
+import { RichTextContent } from '../../components/RichTextContent';
+import { RichTextEditor } from '../../components/RichTextEditor';
+import { stripRichTextTags } from '../../lib/richText';
 import { AdminOperationsPanel } from './AdminOperationsPanel';
+import { HomepageBackgroundPanel } from './HomepageBackgroundPanel';
 import {
   type AdminRouteState,
   type AdminTab,
@@ -51,6 +59,7 @@ interface AdminEventsViewProps {
   onOpenScanner?: (eventSlug?: string) => void;
   onAuthChange: (user: AuthUser | null) => void;
   onEventsMutated: () => Promise<void>;
+  onSiteSettingsMutated?: (settings: FestivalSiteSettings) => void;
   onClose: () => void;
 }
 
@@ -105,6 +114,8 @@ interface EventDraft {
   rim_credits: string;
   disc_image_url: string;
   existing_disc_image_resolved: string | null;
+  existing_hero_bg_desktop_resolved: string | null;
+  existing_hero_bg_mobile_resolved: string | null;
 }
 
 const EMPTY_DRAFT: EventDraft = {
@@ -147,6 +158,7 @@ const EMPTY_DRAFT: EventDraft = {
       body: '',
       items: [],
       criteria: [],
+      cards: [],
     },
     {
       id: 'sec-rules-2',
@@ -155,6 +167,7 @@ const EMPTY_DRAFT: EventDraft = {
       body: '',
       items: [''],
       criteria: [],
+      cards: [],
     },
   ],
   eligibility: '',
@@ -175,6 +188,8 @@ const EMPTY_DRAFT: EventDraft = {
   rim_credits: '',
   disc_image_url: '',
   existing_disc_image_resolved: null,
+  existing_hero_bg_desktop_resolved: null,
+  existing_hero_bg_mobile_resolved: null,
 };
 
 const CONTENT_SECTION_TYPES: {
@@ -202,6 +217,13 @@ function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
       body: s.body || '',
       items: Array.isArray(s.items) ? s.items : [],
       criteria: Array.isArray(s.criteria) ? s.criteria : [],
+      cards: Array.isArray(s.cards)
+        ? s.cards.map((c, cIdx) => ({
+            id: c.id || `card-${idx + 1}-${cIdx + 1}`,
+            title: c.title || '',
+            value: c.value || '',
+          }))
+        : [],
     }));
   }
   const sections: EventContentSection[] = [];
@@ -213,6 +235,7 @@ function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
       body: ev.description,
       items: [],
       criteria: [],
+      cards: [],
     });
   }
   if (ev.eligibility) {
@@ -223,6 +246,7 @@ function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
       body: ev.eligibility,
       items: [],
       criteria: [],
+      cards: [],
     });
   }
   if (ev.rules && ev.rules.length > 0) {
@@ -233,6 +257,7 @@ function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
       body: '',
       items: ev.rules,
       criteria: [],
+      cards: [],
     });
   }
   if (ev.judging_criteria && ev.judging_criteria.length > 0) {
@@ -243,6 +268,7 @@ function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
       body: '',
       items: [],
       criteria: ev.judging_criteria,
+      cards: [],
     });
   }
   if (ev.prize_pool) {
@@ -253,6 +279,7 @@ function buildInitialSections(ev: FestivalEvent): EventContentSection[] {
       body: ev.prize_pool,
       items: [],
       criteria: [],
+      cards: [],
     });
   }
   return sections;
@@ -311,6 +338,8 @@ function eventToDraft(ev: FestivalEvent): EventDraft {
     rim_credits: ev.rim_credits,
     disc_image_url: ev.disc_image_url || '',
     existing_disc_image_resolved: ev.disc_image_resolved,
+    existing_hero_bg_desktop_resolved: ev.hero_bg_desktop_resolved ?? null,
+    existing_hero_bg_mobile_resolved: ev.hero_bg_mobile_resolved ?? null,
   };
 }
 
@@ -321,6 +350,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   onOpenScanner,
   onAuthChange,
   onEventsMutated,
+  onSiteSettingsMutated,
   onClose,
 }) => {
   const [adminEvents, setAdminEvents] = useState<FestivalEvent[]>([]);
@@ -329,6 +359,12 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [clearDiscImage, setClearDiscImage] = useState(false);
+  const [heroDesktopFile, setHeroDesktopFile] = useState<File | null>(null);
+  const [heroDesktopBlobUrl, setHeroDesktopBlobUrl] = useState<string | null>(null);
+  const [clearHeroDesktop, setClearHeroDesktop] = useState(false);
+  const [heroMobileFile, setHeroMobileFile] = useState<File | null>(null);
+  const [heroMobileBlobUrl, setHeroMobileBlobUrl] = useState<string | null>(null);
+  const [clearHeroMobile, setClearHeroMobile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<FestivalEvent | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -339,6 +375,8 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   const [newSectionType, setNewSectionType] = useState<EventContentSectionType>('rounds');
   const [showDossierPreview, setShowDossierPreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const heroDesktopInputRef = useRef<HTMLInputElement>(null);
+  const heroMobileInputRef = useRef<HTMLInputElement>(null);
 
   const isCoordinatorOnly = Boolean(
     currentUser &&
@@ -420,6 +458,18 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     };
   }, [previewBlobUrl]);
 
+  useEffect(() => {
+    return () => {
+      if (heroDesktopBlobUrl) URL.revokeObjectURL(heroDesktopBlobUrl);
+    };
+  }, [heroDesktopBlobUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (heroMobileBlobUrl) URL.revokeObjectURL(heroMobileBlobUrl);
+    };
+  }, [heroMobileBlobUrl]);
+
   const handleLogout = async () => {
     await logoutUser();
     onAuthChange(null);
@@ -439,9 +489,57 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     }
   };
 
+  const validateHeroImage = (file: File): string | null => {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      return 'Unsupported hero image format. Please choose PNG, JPEG, or WebP.';
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      return 'Hero background image exceeds the 10 MB limit.';
+    }
+    return null;
+  };
+
+  const handleSelectHeroDesktop = (file: File | null) => {
+    if (heroDesktopBlobUrl) URL.revokeObjectURL(heroDesktopBlobUrl);
+    if (!file) {
+      setHeroDesktopFile(null);
+      setHeroDesktopBlobUrl(null);
+      return;
+    }
+    const err = validateHeroImage(file);
+    if (err) {
+      setFeedback({ type: 'err', msg: err });
+      return;
+    }
+    setHeroDesktopFile(file);
+    setHeroDesktopBlobUrl(URL.createObjectURL(file));
+    setClearHeroDesktop(false);
+  };
+
+  const handleSelectHeroMobile = (file: File | null) => {
+    if (heroMobileBlobUrl) URL.revokeObjectURL(heroMobileBlobUrl);
+    if (!file) {
+      setHeroMobileFile(null);
+      setHeroMobileBlobUrl(null);
+      return;
+    }
+    const err = validateHeroImage(file);
+    if (err) {
+      setFeedback({ type: 'err', msg: err });
+      return;
+    }
+    setHeroMobileFile(file);
+    setHeroMobileBlobUrl(URL.createObjectURL(file));
+    setClearHeroMobile(false);
+  };
+
   const startNewEvent = () => {
     handleSelectFile(null);
+    handleSelectHeroDesktop(null);
+    handleSelectHeroMobile(null);
     setClearDiscImage(false);
+    setClearHeroDesktop(false);
+    setClearHeroMobile(false);
     setFeedback(null);
     setDraft({
       ...EMPTY_DRAFT,
@@ -451,7 +549,11 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
 
   const selectExisting = (ev: FestivalEvent) => {
     handleSelectFile(null);
+    handleSelectHeroDesktop(null);
+    handleSelectHeroMobile(null);
     setClearDiscImage(false);
+    setClearHeroDesktop(false);
+    setClearHeroMobile(false);
     setFeedback(null);
     setDraft(eventToDraft(ev));
   };
@@ -517,17 +619,42 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
               .map((c) => c.trim())
               .filter(Boolean);
 
+      const missingCardTitle = draft.content_sections.some((s) =>
+        (s.cards ?? []).some(
+          (c) =>
+            stripRichTextTags(c.title).trim().length === 0 &&
+            stripRichTextTags(c.value).trim().length > 0
+        )
+      );
+      if (missingCardTitle) {
+        setSaving(false);
+        setFeedback({
+          type: 'err',
+          msg: 'Each highlight card with a value must also have a card title.',
+        });
+        return;
+      }
+
       const cleanedSections = draft.content_sections
-        .filter((s) => s.heading.trim().length > 0)
+        .filter((s) => stripRichTextTags(s.heading).trim().length > 0)
         .map((s, idx) => ({
           id: s.id || `sec-${idx + 1}`,
           type: s.type,
           heading: s.heading.trim(),
           body: s.body.trim(),
-          items: s.items.map((item) => item.trim()).filter(Boolean),
+          items: s.items
+            .map((item) => item.trim())
+            .filter((item) => stripRichTextTags(item).trim().length > 0),
           criteria: s.criteria
-            .filter((c) => c.label.trim().length > 0)
+            .filter((c) => stripRichTextTags(c.label).trim().length > 0)
             .map((c) => ({ label: c.label.trim(), weight: c.weight.trim() })),
+          cards: (s.cards ?? [])
+            .filter((c) => stripRichTextTags(c.title).trim().length > 0)
+            .map((c, cIdx) => ({
+              id: c.id || `card-${idx + 1}-${cIdx + 1}`,
+              title: c.title.trim(),
+              value: (c.value || '').trim(),
+            })),
         }));
 
       const overviewSec = cleanedSections.find((s) => s.type === 'overview');
@@ -549,7 +676,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
         JSON.stringify(
           rulesSec && rulesSec.items.length > 0
             ? rulesSec.items
-            : draft.rules.map((r) => r.trim()).filter(Boolean)
+            : draft.rules.map((r) => r.trim()).filter((r) => stripRichTextTags(r).trim().length > 0)
         )
       );
       fd.append(
@@ -557,7 +684,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
         JSON.stringify(
           criteriaSec && criteriaSec.criteria.length > 0
             ? criteriaSec.criteria
-            : draft.judging_criteria.filter((c) => c.label.trim())
+            : draft.judging_criteria.filter((c) => stripRichTextTags(c.label).trim().length > 0)
         )
       );
       fd.append('display_order', String(Math.max(0, Number(draft.display_order || 0))));
@@ -581,12 +708,28 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
         fd.append('clear_disc_image', 'true');
       }
 
+      if (heroDesktopFile) {
+        fd.append('hero_bg_desktop', heroDesktopFile);
+      } else if (clearHeroDesktop) {
+        fd.append('clear_hero_bg_desktop', 'true');
+      }
+
+      if (heroMobileFile) {
+        fd.append('hero_bg_mobile', heroMobileFile);
+      } else if (clearHeroMobile) {
+        fd.append('clear_hero_bg_mobile', 'true');
+      }
+
       const saved = draft.id
         ? await updateAdminEvent(draft.id, fd)
         : await createAdminEvent(fd);
 
       handleSelectFile(null);
+      handleSelectHeroDesktop(null);
+      handleSelectHeroMobile(null);
       setClearDiscImage(false);
+      setClearHeroDesktop(false);
+      setClearHeroMobile(false);
       await loadAdminList();
       await onEventsMutated();
       setDraft(eventToDraft(saved));
@@ -682,6 +825,12 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
     disc_image_resolved: clearDiscImage
       ? null
       : previewBlobUrl || draft.disc_image_url || draft.existing_disc_image_resolved,
+    hero_bg_desktop_resolved: clearHeroDesktop
+      ? null
+      : heroDesktopBlobUrl || draft.existing_hero_bg_desktop_resolved,
+    hero_bg_mobile_resolved: clearHeroMobile
+      ? null
+      : heroMobileBlobUrl || draft.existing_hero_bg_mobile_resolved,
     disc_motif: draft.disc_motif,
     disc_bg_primary: draft.disc_bg_primary,
     disc_bg_secondary: draft.disc_bg_secondary,
@@ -840,7 +989,11 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
             onOpenScanner={onOpenScanner}
           />
         ) : (
-          <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <>
+            {currentUser?.is_super_or_tech_admin && (
+              <HomepageBackgroundPanel onUpdated={onSiteSettingsMutated} />
+            )}
+            <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
             {/* Left Sidebar: Dynamic Database Events */}
             <div className="lg:col-span-4 space-y-4">
               <div className="flex items-center justify-between">
@@ -1098,6 +1251,165 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                         placeholder="Optional 2nd line"
                         className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12px]"
                       />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* EVENT PAGE HERO BACKGROUNDS (DESKTOP & MOBILE) */}
+              <div className="border border-[#111111]/25 bg-[#F3F2EE] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-eyebrow text-[#111111] flex items-center gap-1.5">
+                      <ImageIcon className="h-3.5 w-3.5 text-[#891A20]" />
+                      <span>EVENT HERO BACKGROUNDS (DESKTOP &amp; MOBILE)</span>
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] text-[#111111]/70">
+                      Optional photography rendered inside this event&apos;s torn-paper hero banner. Leave empty to keep the disc-palette radial gradient.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Event Hero Desktop */}
+                  <div className="border border-[#111111]/20 bg-white/75 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-eyebrow text-[#111111] flex items-center gap-1.5">
+                        <Monitor className="h-3.5 w-3.5 text-[#891A20]" />
+                        <span>DESKTOP HERO</span>
+                      </span>
+                      {heroDesktopFile && (
+                        <span className="font-mono text-[10px] text-[#891A20]">Pending upload</span>
+                      )}
+                    </div>
+
+                    <div className="aspect-[16/9] w-full overflow-hidden border border-[#111111]/20 bg-[#EAE8E1] flex items-center justify-center">
+                      {previewEvent.hero_bg_desktop_resolved ? (
+                        <img
+                          src={previewEvent.hero_bg_desktop_resolved}
+                          alt="Event desktop hero preview"
+                          className="h-full w-full object-cover object-center"
+                        />
+                      ) : (
+                        <span className="px-3 text-center font-mono text-[10.5px] text-[#111111]/55">
+                          {clearHeroDesktop
+                            ? 'Desktop hero clears on save'
+                            : 'No desktop hero image'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={heroDesktopInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleSelectHeroDesktop(e.target.files?.[0] || null);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => heroDesktopInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 bg-[#111111] px-2.5 py-1.5 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+                      >
+                        <Upload className="h-3 w-3" />
+                        <span>
+                          {heroDesktopFile
+                            ? heroDesktopFile.name
+                            : draft.existing_hero_bg_desktop_resolved
+                              ? 'Replace Desktop'
+                              : 'Upload Desktop'}
+                        </span>
+                      </button>
+                      {(heroDesktopFile || previewEvent.hero_bg_desktop_resolved) && !clearHeroDesktop && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSelectHeroDesktop(null);
+                            setClearHeroDesktop(true);
+                          }}
+                          className="inline-flex items-center gap-1 border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[11px] hover:border-[#891A20] hover:text-[#891A20] cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Event Hero Mobile */}
+                  <div className="border border-[#111111]/20 bg-white/75 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-eyebrow text-[#111111] flex items-center gap-1.5">
+                        <Smartphone className="h-3.5 w-3.5 text-[#891A20]" />
+                        <span>MOBILE HERO (PORTRAIT &amp; LANDSCAPE)</span>
+                      </span>
+                      {heroMobileFile && (
+                        <span className="font-mono text-[10px] text-[#891A20]">Pending upload</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="h-28 w-20 shrink-0 overflow-hidden border border-[#111111]/20 bg-[#EAE8E1] flex items-center justify-center">
+                        {previewEvent.hero_bg_mobile_resolved ? (
+                          <img
+                            src={previewEvent.hero_bg_mobile_resolved}
+                            alt="Event mobile hero preview"
+                            className="h-full w-full object-cover object-center"
+                          />
+                        ) : (
+                          <span className="px-1.5 text-center font-mono text-[10px] text-[#111111]/55">
+                            {clearHeroMobile ? 'Cleared' : 'None'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-[11px] text-[#111111]/65">
+                          Used on mobile portrait and landscape phones; falls back to desktop hero if omitted.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            ref={heroMobileInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleSelectHeroMobile(e.target.files?.[0] || null);
+                              e.target.value = '';
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => heroMobileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 bg-[#111111] px-2.5 py-1.5 text-[11px] font-medium text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer"
+                          >
+                            <Upload className="h-3 w-3" />
+                            <span>
+                              {heroMobileFile
+                                ? heroMobileFile.name
+                                : draft.existing_hero_bg_mobile_resolved
+                                  ? 'Replace Mobile'
+                                  : 'Upload Mobile'}
+                            </span>
+                          </button>
+                          {(heroMobileFile || previewEvent.hero_bg_mobile_resolved) && !clearHeroMobile && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectHeroMobile(null);
+                                setClearHeroMobile(true);
+                              }}
+                              className="inline-flex items-center gap-1 border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[11px] hover:border-[#891A20] hover:text-[#891A20] cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1534,6 +1846,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                             newSectionType === 'criteria'
                               ? [{ label: 'Criterion', weight: '25%' }]
                               : [],
+                          cards: [],
                         };
                         setDraft({
                           ...draft,
@@ -1615,15 +1928,17 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                             <label className="block font-eyebrow text-[#111111]/65 mb-1">
                               SECTION HEADING
                             </label>
-                            <input
-                              type="text"
+                            <RichTextEditor
+                              compactToolbar
+                              ariaLabel="Section heading"
                               value={section.heading}
-                              onChange={(e) => {
+                              onChange={(nextVal) => {
                                 const next = [...draft.content_sections];
-                                next[sIdx] = { ...section, heading: e.target.value };
+                                next[sIdx] = { ...section, heading: nextVal };
                                 setDraft({ ...draft, content_sections: next });
                               }}
-                              className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12.5px] font-medium"
+                              inputClassName="font-medium"
+                              placeholder="Section heading..."
                             />
                           </div>
 
@@ -1631,21 +1946,22 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                             <label className="block font-eyebrow text-[#111111]/65 mb-1">
                               NARRATIVE TEXT / BRIEF (OPTIONAL)
                             </label>
-                            <textarea
-                              rows={2}
+                            <RichTextEditor
+                              multiline
+                              minHeightClass="min-h-[82px]"
+                              ariaLabel="Section narrative text"
                               value={section.body}
-                              onChange={(e) => {
+                              onChange={(nextVal) => {
                                 const next = [...draft.content_sections];
-                                next[sIdx] = { ...section, body: e.target.value };
+                                next[sIdx] = { ...section, body: nextVal };
                                 setDraft({ ...draft, content_sections: next });
                               }}
                               placeholder="Editorial paragraph or summary..."
-                              className="w-full border border-[#111111]/35 bg-white px-2.5 py-1.5 text-[12.5px]"
                             />
                           </div>
 
                           {/* Bullet Items */}
-                          <div className="space-y-1.5">
+                          <div className="space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="font-eyebrow text-[#111111]/65">BULLET POINTS / ENTRIES</span>
                               <button
@@ -1662,44 +1978,233 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                               </button>
                             </div>
                             {section.items.map((item, itemIdx) => (
-                              <div key={itemIdx} className="flex items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={item}
-                                  onChange={(e) => {
-                                    const next = [...draft.content_sections];
-                                    const nextItems = [...section.items];
-                                    nextItems[itemIdx] = e.target.value;
-                                    next[sIdx] = { ...section, items: nextItems };
-                                    setDraft({ ...draft, content_sections: next });
-                                  }}
-                                  placeholder={`Point ${itemIdx + 1}`}
-                                  className="flex-1 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-1 text-[12px]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = [...draft.content_sections];
-                                    next[sIdx] = {
-                                      ...section,
-                                      items: section.items.filter((_, i) => i !== itemIdx),
-                                    };
-                                    setDraft({ ...draft, content_sections: next });
-                                  }}
-                                  className="p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                              <div key={itemIdx} className="flex items-start gap-2">
+                                <div className="flex-1 min-w-0">
+                                  <RichTextEditor
+                                    compactToolbar
+                                    ariaLabel={`Point ${itemIdx + 1}`}
+                                    value={item}
+                                    onChange={(nextVal) => {
+                                      const next = [...draft.content_sections];
+                                      const nextItems = [...section.items];
+                                      nextItems[itemIdx] = nextVal;
+                                      next[sIdx] = { ...section, items: nextItems };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    placeholder={`Point ${itemIdx + 1}`}
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={itemIdx === 0}
+                                    onClick={() => {
+                                      if (itemIdx === 0) return;
+                                      const next = [...draft.content_sections];
+                                      const nextItems = [...section.items];
+                                      [nextItems[itemIdx - 1], nextItems[itemIdx]] = [
+                                        nextItems[itemIdx],
+                                        nextItems[itemIdx - 1],
+                                      ];
+                                      next[sIdx] = { ...section, items: nextItems };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    className="p-1 border border-[#111111]/20 disabled:opacity-35 cursor-pointer"
+                                    title="Move point up"
+                                  >
+                                    <ArrowUp className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={itemIdx === section.items.length - 1}
+                                    onClick={() => {
+                                      if (itemIdx >= section.items.length - 1) return;
+                                      const next = [...draft.content_sections];
+                                      const nextItems = [...section.items];
+                                      [nextItems[itemIdx + 1], nextItems[itemIdx]] = [
+                                        nextItems[itemIdx],
+                                        nextItems[itemIdx + 1],
+                                      ];
+                                      next[sIdx] = { ...section, items: nextItems };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    className="p-1 border border-[#111111]/20 disabled:opacity-35 cursor-pointer"
+                                    title="Move point down"
+                                  >
+                                    <ArrowDown className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...draft.content_sections];
+                                      next[sIdx] = {
+                                        ...section,
+                                        items: section.items.filter((_, i) => i !== itemIdx),
+                                      };
+                                      setDraft({ ...draft, content_sections: next });
+                                    }}
+                                    className="p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
+                                    title="Remove point"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </div>
                             ))}
                           </div>
 
+                          {/* Individual Highlight / Scoring Cards */}
+                          <div className="space-y-2 border-t border-[#111111]/15 pt-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-eyebrow text-[#891A20]">
+                                  HIGHLIGHT / METRIC CARDS
+                                </span>
+                                <span className="ml-2 text-[11px] text-[#111111]/60">
+                                  2-column boxed cards inside this section (title + any value)
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...draft.content_sections];
+                                  const existingCards = section.cards ?? [];
+                                  next[sIdx] = {
+                                    ...section,
+                                    cards: [
+                                      ...existingCards,
+                                      {
+                                        id: `card-${Date.now()}-${existingCards.length + 1}`,
+                                        title: '',
+                                        value: '',
+                                      },
+                                    ],
+                                  };
+                                  setDraft({ ...draft, content_sections: next });
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium hover:text-[#891A20] cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Add Card</span>
+                              </button>
+                            </div>
+                            {(section.cards ?? []).map((card, cardIdx) => {
+                              const sectionCards = section.cards ?? [];
+                              return (
+                                <div
+                                  key={card.id || `card-${cardIdx}`}
+                                  className="border border-[#111111]/20 bg-[#F9F8F5] p-2.5 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono text-[10px] text-[#111111]/60 uppercase">
+                                      Card #{cardIdx + 1}
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={cardIdx === 0}
+                                        onClick={() => {
+                                          if (cardIdx === 0) return;
+                                          const next = [...draft.content_sections];
+                                          const nextCards = [...sectionCards];
+                                          [nextCards[cardIdx - 1], nextCards[cardIdx]] = [
+                                            nextCards[cardIdx],
+                                            nextCards[cardIdx - 1],
+                                          ];
+                                          next[sIdx] = { ...section, cards: nextCards };
+                                          setDraft({ ...draft, content_sections: next });
+                                        }}
+                                        className="border border-[#111111]/20 bg-white p-1 disabled:opacity-35 cursor-pointer"
+                                        title="Move card up"
+                                      >
+                                        <ArrowUp className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={cardIdx === sectionCards.length - 1}
+                                        onClick={() => {
+                                          if (cardIdx >= sectionCards.length - 1) return;
+                                          const next = [...draft.content_sections];
+                                          const nextCards = [...sectionCards];
+                                          [nextCards[cardIdx + 1], nextCards[cardIdx]] = [
+                                            nextCards[cardIdx],
+                                            nextCards[cardIdx + 1],
+                                          ];
+                                          next[sIdx] = { ...section, cards: nextCards };
+                                          setDraft({ ...draft, content_sections: next });
+                                        }}
+                                        className="border border-[#111111]/20 bg-white p-1 disabled:opacity-35 cursor-pointer"
+                                        title="Move card down"
+                                      >
+                                        <ArrowDown className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = [...draft.content_sections];
+                                          next[sIdx] = {
+                                            ...section,
+                                            cards: sectionCards.filter((_, i) => i !== cardIdx),
+                                          };
+                                          setDraft({ ...draft, content_sections: next });
+                                        }}
+                                        className="p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
+                                        title="Delete card"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block font-mono text-[10px] text-[#111111]/60 mb-1">
+                                        CARD TITLE
+                                      </label>
+                                      <RichTextEditor
+                                        compactToolbar
+                                        ariaLabel={`Card ${cardIdx + 1} title`}
+                                        value={card.title}
+                                        onChange={(nextVal) => {
+                                          const next = [...draft.content_sections];
+                                          const nextCards = [...sectionCards];
+                                          nextCards[cardIdx] = { ...card, title: nextVal };
+                                          next[sIdx] = { ...section, cards: nextCards };
+                                          setDraft({ ...draft, content_sections: next });
+                                        }}
+                                        placeholder="e.g., Runtime Limit / Direction"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block font-mono text-[10px] text-[#111111]/60 mb-1">
+                                        SUPPORTING VALUE
+                                      </label>
+                                      <RichTextEditor
+                                        compactToolbar
+                                        ariaLabel={`Card ${cardIdx + 1} value`}
+                                        value={card.value}
+                                        onChange={(nextVal) => {
+                                          const next = [...draft.content_sections];
+                                          const nextCards = [...sectionCards];
+                                          nextCards[cardIdx] = { ...card, value: nextVal };
+                                          next[sIdx] = { ...section, cards: nextCards };
+                                          setDraft({ ...draft, content_sections: next });
+                                        }}
+                                        placeholder="e.g., 12 mins max / 30% / Prize"
+                                        inputClassName="font-mono text-[#891A20]"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
                           {/* Judging Criteria Rows */}
                           {(section.type === 'criteria' || section.criteria.length > 0) && (
-                            <div className="space-y-1.5 border-t border-[#111111]/15 pt-2">
+                            <div className="space-y-2 border-t border-[#111111]/15 pt-2.5">
                               <div className="flex items-center justify-between">
                                 <span className="font-eyebrow text-[#891A20]">
-                                  SCORING CRITERIA & WEIGHTAGES (%)
+                                  SCORING CRITERIA &amp; WEIGHTAGES (%)
                                 </span>
                                 <button
                                   type="button"
@@ -1718,20 +2223,22 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                                 </button>
                               </div>
                               {section.criteria.map((c, cIdx) => (
-                                <div key={cIdx} className="grid grid-cols-12 gap-2 items-center">
-                                  <input
-                                    type="text"
-                                    value={c.label}
-                                    onChange={(e) => {
-                                      const next = [...draft.content_sections];
-                                      const nextCrit = [...section.criteria];
-                                      nextCrit[cIdx] = { ...c, label: e.target.value };
-                                      next[sIdx] = { ...section, criteria: nextCrit };
-                                      setDraft({ ...draft, content_sections: next });
-                                    }}
-                                    placeholder="Criterion name"
-                                    className="col-span-7 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-1 text-[12px]"
-                                  />
+                                <div key={cIdx} className="grid grid-cols-12 gap-2 items-start">
+                                  <div className="col-span-12 sm:col-span-7">
+                                    <RichTextEditor
+                                      compactToolbar
+                                      ariaLabel={`Criterion ${cIdx + 1} label`}
+                                      value={c.label}
+                                      onChange={(nextVal) => {
+                                        const next = [...draft.content_sections];
+                                        const nextCrit = [...section.criteria];
+                                        nextCrit[cIdx] = { ...c, label: nextVal };
+                                        next[sIdx] = { ...section, criteria: nextCrit };
+                                        setDraft({ ...draft, content_sections: next });
+                                      }}
+                                      placeholder="Criterion name"
+                                    />
+                                  </div>
                                   <input
                                     type="text"
                                     value={c.weight}
@@ -1743,22 +2250,63 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
                                       setDraft({ ...draft, content_sections: next });
                                     }}
                                     placeholder="e.g., 40%"
-                                    className="col-span-4 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-1 font-mono text-[12px]"
+                                    className="col-span-8 sm:col-span-3 border border-[#111111]/30 bg-[#F9F8F5] px-2.5 py-2 font-mono text-[12px]"
                                   />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = [...draft.content_sections];
-                                      next[sIdx] = {
-                                        ...section,
-                                        criteria: section.criteria.filter((_, i) => i !== cIdx),
-                                      };
-                                      setDraft({ ...draft, content_sections: next });
-                                    }}
-                                    className="col-span-1 p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
+                                  <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-1 pt-1">
+                                    <button
+                                      type="button"
+                                      disabled={cIdx === 0}
+                                      onClick={() => {
+                                        if (cIdx === 0) return;
+                                        const next = [...draft.content_sections];
+                                        const nextCrit = [...section.criteria];
+                                        [nextCrit[cIdx - 1], nextCrit[cIdx]] = [
+                                          nextCrit[cIdx],
+                                          nextCrit[cIdx - 1],
+                                        ];
+                                        next[sIdx] = { ...section, criteria: nextCrit };
+                                        setDraft({ ...draft, content_sections: next });
+                                      }}
+                                      className="border border-[#111111]/20 p-1 disabled:opacity-35 cursor-pointer"
+                                      title="Move criterion up"
+                                    >
+                                      <ArrowUp className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={cIdx === section.criteria.length - 1}
+                                      onClick={() => {
+                                        if (cIdx >= section.criteria.length - 1) return;
+                                        const next = [...draft.content_sections];
+                                        const nextCrit = [...section.criteria];
+                                        [nextCrit[cIdx + 1], nextCrit[cIdx]] = [
+                                          nextCrit[cIdx],
+                                          nextCrit[cIdx + 1],
+                                        ];
+                                        next[sIdx] = { ...section, criteria: nextCrit };
+                                        setDraft({ ...draft, content_sections: next });
+                                      }}
+                                      className="border border-[#111111]/20 p-1 disabled:opacity-35 cursor-pointer"
+                                      title="Move criterion down"
+                                    >
+                                      <ArrowDown className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = [...draft.content_sections];
+                                        next[sIdx] = {
+                                          ...section,
+                                          criteria: section.criteria.filter((_, i) => i !== cIdx),
+                                        };
+                                        setDraft({ ...draft, content_sections: next });
+                                      }}
+                                      className="p-1 text-[#111111]/45 hover:text-[#891A20] cursor-pointer"
+                                      title="Delete criterion"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -1834,6 +2382,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
             </form>
             )}
           </div>
+          </>
         )}
       </div>
 
@@ -1887,42 +2436,91 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
             </div>
 
             <div className="mt-6 space-y-6">
-              {draft.content_sections.map((section, idx) => (
-                <div key={section.id} className="border-b border-[#111111]/20 pb-5 space-y-2.5">
-                  <p className="font-eyebrow text-[#891A20]">
-                    {String(idx + 1).padStart(2, '0')} / {section.heading}
-                  </p>
-                  {section.body && (
-                    <p className="text-[14px] leading-relaxed text-[#111111]/90 whitespace-pre-line">
-                      {section.body}
+              {(previewEvent.hero_bg_desktop_resolved || previewEvent.hero_bg_mobile_resolved) && (
+                <div className="relative h-36 overflow-hidden border border-[#111111]/25">
+                  <ResponsiveBackdropPicture
+                    desktopUrl={previewEvent.hero_bg_desktop_resolved}
+                    mobileUrl={previewEvent.hero_bg_mobile_resolved}
+                    className="block h-full w-full"
+                    imgClassName="h-full w-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-black/35 flex items-end p-3">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-white/90">
+                      Responsive Hero Backdrop Preview
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {draft.content_sections.map((section, idx) => {
+                const validCards = (section.cards ?? []).filter((c) =>
+                  stripRichTextTags(c.title).trim()
+                );
+                const validCriteria = section.criteria.filter((c) =>
+                  stripRichTextTags(c.label).trim()
+                );
+                const validItems = section.items.filter((item) =>
+                  stripRichTextTags(item).trim()
+                );
+                return (
+                  <div key={section.id} className="border-b border-[#111111]/20 pb-5 space-y-2.5">
+                    <p className="font-eyebrow uppercase text-[#891A20]">
+                      {String(idx + 1).padStart(2, '0')} / <RichTextContent text={section.heading} />
                     </p>
-                  )}
-                  {section.items.filter(Boolean).length > 0 && (
-                    <ol className="divide-y divide-[#111111]/15 border-y border-[#111111]/30">
-                      {section.items.filter(Boolean).map((item, iIdx) => (
-                        <li key={iIdx} className="flex items-start gap-3 py-2 text-[13px]">
-                          <span className="font-mono text-[11px] text-[#891A20]">
-                            {String(iIdx + 1).padStart(2, '0')}
-                          </span>
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  {section.criteria.filter((c) => c.label.trim()).length > 0 && (
-                    <div className="grid grid-cols-2 gap-2.5 pt-1">
-                      {section.criteria
-                        .filter((c) => c.label.trim())
-                        .map((c, cIdx) => (
-                          <div key={cIdx} className="border border-[#111111]/30 p-3 flex justify-between">
-                            <span className="text-[12px] font-medium">{c.label}</span>
-                            <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
+                    {stripRichTextTags(section.body).trim() && (
+                      <p className="max-w-[68ch] text-[14px] leading-relaxed text-[#111111]/90 whitespace-pre-line break-words">
+                        <RichTextContent text={section.body} preserveLineBreaks />
+                      </p>
+                    )}
+                    {validItems.length > 0 && (
+                      <ol className="divide-y divide-[#111111]/15 border-y border-[#111111]/30">
+                        {validItems.map((item, iIdx) => (
+                          <li key={iIdx} className="flex items-start gap-3 py-2 text-[13px]">
+                            <span className="font-mono text-[11px] text-[#891A20] shrink-0">
+                              {String(iIdx + 1).padStart(2, '0')}
+                            </span>
+                            <span className="break-words">
+                              <RichTextContent text={item} preserveLineBreaks />
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    {(validCards.length > 0 || validCriteria.length > 0) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        {validCards.map((card, cardIdx) => (
+                          <div
+                            key={card.id || cardIdx}
+                            className="border border-[#111111]/25 bg-white/55 px-4 py-3 flex flex-col justify-between gap-1 min-w-0"
+                          >
+                            <span className="text-[13px] font-medium break-words">
+                              <RichTextContent text={card.title} />
+                            </span>
+                            {card.value && (
+                              <span className="font-mono text-[11.5px] text-[#891A20] break-words">
+                                <RichTextContent text={card.value} />
+                              </span>
+                            )}
                           </div>
                         ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+                        {validCriteria.map((c, cIdx) => (
+                          <div
+                            key={cIdx}
+                            className="border border-[#111111]/25 bg-white/55 px-4 py-3 flex flex-col justify-between gap-1 min-w-0"
+                          >
+                            <span className="text-[13px] font-medium break-words">
+                              <RichTextContent text={c.label} />
+                            </span>
+                            <span className="font-mono text-[11.5px] text-[#891A20] break-words">
+                              <RichTextContent text={c.weight} />
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

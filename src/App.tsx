@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw, Plus } from 'lucide-react';
-import type { AuthUser, FestivalEvent, ScheduleResponse } from './types/api';
+import type {
+  AuthUser,
+  FestivalEvent,
+  FestivalSiteSettings,
+  ScheduleResponse,
+} from './types/api';
 import {
   fetchMe,
   fetchPublicEvents,
   fetchPublicSchedule,
+  fetchPublicSiteSettings,
 } from './lib/api-client';
 import { Navbar } from './components/Navbar';
 import { DiscCarousel } from './components/DiscCarousel';
 import { EditorialChrome } from './components/EditorialChrome';
+import { ResponsiveBackdropPicture } from './components/ResponsiveBackdropPicture';
 import { ScheduleOverlay } from './components/ScheduleOverlay';
 import { EventDossierView } from './components/EventDossierView';
 import { AdminEventsView } from './features/admin/AdminEventsView';
@@ -42,6 +49,7 @@ export function App() {
 
   const [events, setEvents] = useState<FestivalEvent[]>([]);
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
+  const [siteSettings, setSiteSettings] = useState<FestivalSiteSettings | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -104,12 +112,16 @@ export function App() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [evList, sched] = await Promise.all([
+      const [evList, sched, nextSiteSettings] = await Promise.all([
         fetchPublicEvents(),
         fetchPublicSchedule(),
+        fetchPublicSiteSettings().catch(() => null),
       ]);
       setEvents(evList);
       setSchedule(sched);
+      if (nextSiteSettings) {
+        setSiteSettings(nextSiteSettings);
+      }
       setActiveIndex((prev) => (evList.length > 0 ? Math.min(prev, evList.length - 1) : 0));
     } catch (err) {
       setLoadError(
@@ -312,25 +324,26 @@ export function App() {
     <div className="relative flex min-h-dvh w-full flex-col justify-between overflow-hidden bg-[#F3F2EE] text-[#111111]">
       {activeView === 'events' && !loading && !loadError && activeEvent && (
         <div
-          className={`pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-500 ${
-            showPrologue && !prologueRevealingStage ? 'opacity-0' : 'opacity-100'
-          }`}
+          className={`pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-500 ${showPrologue && !prologueRevealingStage ? 'opacity-0' : 'opacity-100'
+            }`}
           aria-hidden="true"
         >
-          <img
-            src="/stage-bg.webp"
-            alt=""
-            className="h-full w-full object-cover object-center select-none"
+          <ResponsiveBackdropPicture
+            desktopUrl={siteSettings?.homepage_bg_desktop_resolved}
+            mobileUrl={siteSettings?.homepage_bg_mobile_resolved}
+            fallbackUrl="/stage-bg.webp"
+            className="block h-full w-full"
+            imgClassName="h-full w-full object-cover object-center select-none"
           />
           <div
-            className="absolute inset-0 hidden md:block"
+            className="hidden md:block [@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute inset-0"
             style={{
               background:
                 'radial-gradient(ellipse 36% 44% at 10% 18%, rgba(243,242,238,0.82) 0%, rgba(243,242,238,0.45) 55%, rgba(243,242,238,0) 100%)',
             }}
           />
           <div
-            className="absolute inset-0 md:hidden"
+            className="md:hidden [@media(orientation:landscape)_and_(max-height:560px)]:block absolute inset-0"
             style={{
               background:
                 'linear-gradient(180deg, rgba(243,242,238,0.9) 0%, rgba(243,242,238,0.78) 28%, rgba(243,242,238,0) 44%)',
@@ -342,9 +355,8 @@ export function App() {
       <div className="film-grain" aria-hidden="true" />
 
       <div
-        className={`relative z-30 shrink-0 transition-opacity duration-400 ${
-          showPrologue && !prologueRevealingStage ? 'opacity-0 pointer-events-none' : 'opacity-100'
-        }`}
+        className={`relative z-30 shrink-0 transition-opacity duration-400 ${showPrologue && !prologueRevealingStage ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
       >
         <Navbar
           events={events}
@@ -368,9 +380,8 @@ export function App() {
       </div>
 
       <main
-        className={`relative flex flex-1 flex-col justify-start md:justify-between pt-2 md:pt-3 transition-opacity duration-400 ${
-          showPrologue && !prologueRevealingStage ? 'opacity-0 pointer-events-none' : 'opacity-100'
-        }`}
+        className={`relative flex flex-1 flex-col justify-start md:justify-between pt-2 md:pt-3 [@media(orientation:landscape)_and_(max-height:560px)]:pt-10 transition-opacity duration-400 ${showPrologue && !prologueRevealingStage ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
       >
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
@@ -507,9 +518,9 @@ export function App() {
             onBackToAdmin={
               currentUser.is_operations_staff
                 ? () => {
-                    setActiveView('admin');
-                    syncBrowserUrl('admin', adminRoute, '', true);
-                  }
+                  setActiveView('admin');
+                  syncBrowserUrl('admin', adminRoute, '', true);
+                }
                 : undefined
             }
             onLogout={() => {
@@ -533,6 +544,7 @@ export function App() {
             onOpenScanner={handleOpenScannerFromAdmin}
             onAuthChange={setCurrentUser}
             onEventsMutated={loadFestivalData}
+            onSiteSettingsMutated={setSiteSettings}
             onClose={() => {
               setActiveView('events');
               syncBrowserUrl('events', adminRoute, '', true);

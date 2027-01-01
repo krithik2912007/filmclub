@@ -24,6 +24,8 @@ import {
 } from '../features/bookings/bookingRecovery';
 import { BluRayDisc } from './BluRayDisc';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ResponsiveBackdropPicture } from './ResponsiveBackdropPicture';
+import { RichTextContent } from './RichTextContent';
 import { bookingToTicketPayload, TicketStub } from './TicketStub';
 
 const YEAR_OPTIONS = ['I Year', 'II Year', 'III Year', 'IV Year'] as const;
@@ -754,7 +756,7 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.38, ease: [0.32, 0.72, 0, 1] }}
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#F3F2EE] text-[#111111] swiss-scroll pt-6 md:pt-14 pb-20 md:pb-0"
+      className="fixed inset-0 z-40 overflow-y-auto overflow-x-hidden bg-[#F3F2EE] text-[#111111] swiss-scroll pt-6 md:pt-14 pb-20 md:pb-0"
     >
       <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 sm:px-8 pt-2">
         <button
@@ -823,7 +825,13 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                 className="absolute bottom-0 inset-x-0 h-[0.5px] bg-[#111111]/35"
               />
               <span className="font-eyebrow text-[#111111]/70">{row.k}</span>
-              <span className="font-medium text-right">{row.v}</span>
+              <span className="font-medium text-right break-words min-w-0">
+                {row.k === 'PRIZE / RECOGNITION' ? (
+                  <RichTextContent text={row.v} />
+                ) : (
+                  row.v
+                )}
+              </span>
             </div>
           ))}
         </div>
@@ -869,27 +877,45 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
             }
           }
         }}
-        className="relative mt-4 w-full overflow-hidden py-24 sm:py-32 text-[#F3F2EE]"
+        className="relative mt-4 w-full overflow-hidden py-16 sm:py-24 lg:py-28 [@media(orientation:landscape)_and_(max-height:560px)]:py-12 text-[#F3F2EE]"
         style={{
           background: `radial-gradient(circle at ${22 + spotX * 56}% 45%, ${event.disc_bg_secondary || '#C83B28'} 0%, ${event.disc_bg_primary || '#160D0E'} 78%)`,
         }}
       >
+        {(event.hero_bg_desktop_resolved || event.hero_bg_mobile_resolved) && (
+          <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+            <ResponsiveBackdropPicture
+              desktopUrl={event.hero_bg_desktop_resolved}
+              mobileUrl={event.hero_bg_mobile_resolved}
+              className="block h-full w-full"
+              imgClassName="h-full w-full object-cover object-center select-none"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(17,17,17,0.34) 0%, rgba(17,17,17,0.44) 55%, rgba(17,17,17,0.58) 100%)',
+              }}
+            />
+          </div>
+        )}
+
         <svg
           viewBox="0 0 1440 72"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute top-0 left-0 w-full h-[52px] sm:h-[72px]"
+          className="pointer-events-none absolute top-0 left-0 z-10 w-full h-[44px] sm:h-[64px] lg:h-[72px]"
         >
           <path d={tornPathD} fill="#F3F2EE" />
         </svg>
 
-        <div className="relative z-10 flex flex-col gap-10 sm:gap-14">
+        <div className="relative z-20 flex flex-col gap-6 sm:gap-10 lg:gap-14 [@media(orientation:landscape)_and_(max-height:560px)]:gap-5">
           <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-end">
-            <span className="font-serif-display text-[32px] sm:text-[54px] tracking-[0.04em] opacity-95">
+            <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 text-right break-words">
               {splitA}
             </span>
           </div>
-          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex items-center justify-between gap-4">
-            <span className="font-serif-display text-[32px] sm:text-[54px] tracking-[0.04em] opacity-95">
+          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+            <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 break-words">
               {splitB}
             </span>
             <button
@@ -901,7 +927,7 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
             </button>
           </div>
           <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-center sm:justify-between">
-            <span className="font-serif-display text-[32px] sm:text-[54px] tracking-[0.04em] opacity-95">
+            <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 text-center sm:text-left break-words">
               {splitC}
             </span>
           </div>
@@ -909,102 +935,152 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       </section>
 
       {/* 3. OVERVIEW, RULES & DYNAMIC STRUCTURED CONTENT */}
-      <section ref={rulesSectionRef} className="mx-auto max-w-5xl px-4 sm:px-8 py-14">
+      <section ref={rulesSectionRef} className="mx-auto max-w-5xl px-4 sm:px-8 py-10 sm:py-14">
         {event.content_sections && event.content_sections.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 border-b border-[#111111]/25 pb-12">
+          <div className="divide-y divide-[#111111]/20 border-y border-[#111111]/25">
             {event.content_sections.map((section, idx) => {
-              const isWide =
-                section.type === 'rules' ||
-                section.type === 'rounds' ||
-                section.items.length > 0;
+              const sectionCards = section.cards ?? [];
+              const sectionCriteria = section.criteria ?? [];
               return (
                 <div
                   key={section.id || `${section.type}-${idx}`}
-                  className={isWide ? 'md:col-span-7 space-y-3' : 'md:col-span-5 space-y-3'}
+                  className="py-7 sm:py-9 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-10 items-start [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-1 [@media(orientation:landscape)_and_(max-height:560px)]:gap-4"
                 >
-                  <p className="font-eyebrow text-[#891A20]">
-                    {String(idx + 1).padStart(2, '0')} / {section.heading.toUpperCase()}
-                  </p>
-                  {section.body && (
-                    <p className="text-[14.5px] leading-relaxed text-[#111111]/90 whitespace-pre-line">
-                      {section.body}
+                  <div className="lg:col-span-4 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1 lg:sticky lg:top-20 [@media(orientation:landscape)_and_(max-height:560px)]:static min-w-0">
+                    <p className="font-eyebrow uppercase text-[#891A20] leading-relaxed break-words">
+                      {String(idx + 1).padStart(2, '0')} /{' '}
+                      <RichTextContent text={section.heading} />
                     </p>
-                  )}
-                  {section.items && section.items.length > 0 && (
-                    <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
-                      {section.items.map((item, iIdx) => (
-                        <li key={iIdx} className="flex items-start gap-4 py-3 text-[13px] leading-relaxed">
-                          <span className="font-mono text-[11px] text-[#891A20] pt-0.5">
-                            {String(iIdx + 1).padStart(2, '0')}
-                          </span>
-                          <span className="text-[#111111]/90">{item}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  {section.criteria && section.criteria.length > 0 && (
-                    <div className="pt-2 grid grid-cols-2 gap-2.5">
-                      {section.criteria.map((c, cIdx) => (
-                        <div
-                          key={`${c.label}-${cIdx}`}
-                          className="border border-[#111111]/30 p-3 flex flex-col justify-between gap-1"
-                        >
-                          <span className="text-[12px] font-medium">{c.label}</span>
-                          <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  </div>
+
+                  <div className="lg:col-span-8 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1 min-w-0 space-y-5">
+                    {section.body && (
+                      <p className="max-w-[68ch] text-[14.5px] sm:text-[15px] leading-relaxed text-[#111111]/90 whitespace-pre-line break-words">
+                        <RichTextContent text={section.body} preserveLineBreaks />
+                      </p>
+                    )}
+
+                    {section.items && section.items.length > 0 && (
+                      <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
+                        {section.items.map((item, iIdx) => (
+                          <li
+                            key={iIdx}
+                            className="flex items-start gap-3.5 sm:gap-4 py-3 text-[13.5px] leading-relaxed min-w-0"
+                          >
+                            <span className="font-mono text-[11px] text-[#891A20] pt-0.5 shrink-0">
+                              {String(iIdx + 1).padStart(2, '0')}
+                            </span>
+                            <span className="max-w-[68ch] text-[#111111]/90 break-words min-w-0">
+                              <RichTextContent text={item} preserveLineBreaks />
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+
+                    {(sectionCards.length > 0 || sectionCriteria.length > 0) && (
+                      <div className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {sectionCards.map((card, cardIdx) => (
+                          <div
+                            key={card.id || `card-${cardIdx}`}
+                            className="border border-[#111111]/25 bg-white/45 px-4 py-3.5 flex flex-col justify-between gap-1.5 min-w-0"
+                          >
+                            <span className="text-[13.5px] font-medium leading-snug text-[#111111] break-words">
+                              <RichTextContent text={card.title} />
+                            </span>
+                            {card.value && (
+                              <span className="font-mono text-[11.5px] leading-snug text-[#891A20] break-words">
+                                <RichTextContent text={card.value} />
+                              </span>
+                            )}
+                          </div>
+                        ))}
+
+                        {sectionCriteria.map((c, cIdx) => (
+                          <div
+                            key={`${c.label}-${cIdx}`}
+                            className="border border-[#111111]/25 bg-white/45 px-4 py-3.5 flex flex-col justify-between gap-1.5 min-w-0"
+                          >
+                            <span className="text-[13.5px] font-medium leading-snug text-[#111111] break-words">
+                              <RichTextContent text={c.label} />
+                            </span>
+                            <span className="font-mono text-[11.5px] leading-snug text-[#891A20] break-words">
+                              <RichTextContent text={c.weight} />
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 border-b border-[#111111]/25 pb-12">
-            <div className="md:col-span-5 space-y-4">
-              <p className="font-eyebrow text-[#891A20]">01 / EVENT BRIEF</p>
-              <p className="text-[15px] leading-relaxed text-[#111111]/90">
-                {event.description || 'Official Film Club REC event for FILM FEST 2027.'}
-              </p>
-              {event.eligibility && (
-                <div className="border-t border-[#111111]/20 pt-3">
-                  <p className="font-eyebrow text-[#111111]/65 mb-1">ELIGIBILITY</p>
-                  <p className="text-[13px] text-[#111111]/85">{event.eligibility}</p>
-                </div>
-              )}
-              {event.judging_criteria && event.judging_criteria.length > 0 && (
-                <div className="pt-2 grid grid-cols-2 gap-2.5">
-                  {event.judging_criteria.map((c) => (
-                    <div
-                      key={c.label}
-                      className="border border-[#111111]/30 p-3 flex flex-col justify-between gap-1"
-                    >
-                      <span className="text-[12px] font-medium">{c.label}</span>
-                      <span className="font-mono text-[11px] text-[#891A20]">{c.weight}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+          <div className="divide-y divide-[#111111]/20 border-y border-[#111111]/25">
+            <div className="py-7 sm:py-9 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-10 items-start [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-1">
+              <div className="lg:col-span-4 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1">
+                <p className="font-eyebrow text-[#891A20]">01 / EVENT BRIEF</p>
+              </div>
+              <div className="lg:col-span-8 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1 min-w-0 space-y-5">
+                <p className="max-w-[68ch] text-[15px] leading-relaxed text-[#111111]/90 whitespace-pre-line break-words">
+                  <RichTextContent
+                    text={event.description || 'Official Film Club REC event for FILM FEST 2027.'}
+                    preserveLineBreaks
+                  />
+                </p>
+                {event.eligibility && (
+                  <div className="border-t border-[#111111]/20 pt-4 space-y-1.5">
+                    <p className="font-eyebrow text-[#111111]/65">ELIGIBILITY</p>
+                    <p className="max-w-[68ch] text-[13.5px] leading-relaxed text-[#111111]/85 break-words">
+                      <RichTextContent text={event.eligibility} preserveLineBreaks />
+                    </p>
+                  </div>
+                )}
+                {event.judging_criteria && event.judging_criteria.length > 0 && (
+                  <div className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {event.judging_criteria.map((c, idx) => (
+                      <div
+                        key={`${c.label}-${idx}`}
+                        className="border border-[#111111]/25 bg-white/45 px-4 py-3.5 flex flex-col justify-between gap-1.5 min-w-0"
+                      >
+                        <span className="text-[13.5px] font-medium leading-snug text-[#111111] break-words">
+                          <RichTextContent text={c.label} />
+                        </span>
+                        <span className="font-mono text-[11.5px] leading-snug text-[#891A20] break-words">
+                          <RichTextContent text={c.weight} />
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="md:col-span-7">
-              <p className="font-eyebrow text-[#111111] mb-3">02 / RULES & REGULATIONS</p>
-              {event.rules && event.rules.length > 0 ? (
-                <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
-                  {event.rules.map((rule, i) => (
-                    <li key={i} className="flex items-start gap-4 py-3 text-[13px] leading-relaxed">
-                      <span className="font-mono text-[11px] text-[#891A20] pt-0.5">
-                        {String(i + 1).padStart(2, '0')}
-                      </span>
-                      <span className="text-[#111111]/90">{rule}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="border-y border-[#111111]/25 py-4 text-[13px] text-[#111111]/65">
-                  Detailed competition rules are being finalized by the Film Club REC organizers.
-                </p>
-              )}
+            <div className="py-7 sm:py-9 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-10 items-start [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-1">
+              <div className="lg:col-span-4 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1">
+                <p className="font-eyebrow text-[#111111]">02 / RULES & REGULATIONS</p>
+              </div>
+              <div className="lg:col-span-8 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1 min-w-0">
+                {event.rules && event.rules.length > 0 ? (
+                  <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
+                    {event.rules.map((rule, i) => (
+                      <li key={i} className="flex items-start gap-3.5 sm:gap-4 py-3 text-[13.5px] leading-relaxed min-w-0">
+                        <span className="font-mono text-[11px] text-[#891A20] pt-0.5 shrink-0">
+                          {String(i + 1).padStart(2, '0')}
+                        </span>
+                        <span className="max-w-[68ch] text-[#111111]/90 break-words min-w-0">
+                          <RichTextContent text={rule} preserveLineBreaks />
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="border-y border-[#111111]/25 py-4 text-[13px] text-[#111111]/65">
+                    Detailed competition rules are being finalized by the Film Club REC organizers.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1015,7 +1091,14 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
         <div className="border border-[#111111] bg-white/60 p-5 sm:p-8 space-y-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#111111]/30 pb-4">
             <div>
-              <p className="font-eyebrow text-[#891A20]">03 / OFFICIAL BOOKING</p>
+              <p className="font-eyebrow text-[#891A20]">
+                {String(
+                  (event.content_sections && event.content_sections.length > 0
+                    ? event.content_sections.length
+                    : 2) + 1
+                ).padStart(2, '0')}{' '}
+                / OFFICIAL BOOKING
+              </p>
               <h2 className="mt-1 font-serif-display text-[28px] sm:text-[32px] uppercase">
                 {event.is_registration_open
                   ? event.registration_mode === 'INDIVIDUAL'

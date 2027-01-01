@@ -10,6 +10,12 @@ export interface JudgingCriterion {
   weight: string;
 }
 
+export interface EventHighlightCard {
+  id?: string;
+  title: string;
+  value: string;
+}
+
 export type EventContentSectionType =
   | 'overview'
   | 'format'
@@ -28,6 +34,14 @@ export interface EventContentSection {
   body: string;
   items: string[];
   criteria: JudgingCriterion[];
+  cards?: EventHighlightCard[];
+}
+
+export interface FestivalSiteSettings {
+  homepage_bg_desktop_resolved: string | null;
+  homepage_bg_mobile_resolved: string | null;
+  updated_by_email?: string;
+  updated_at?: string | null;
 }
 
 export interface EventCoordinatorSummary {
@@ -95,6 +109,8 @@ export interface FestivalEvent {
   display_order: number;
   disc_image_resolved: string | null;
   disc_image_url?: string;
+  hero_bg_desktop_resolved: string | null;
+  hero_bg_mobile_resolved: string | null;
   disc_motif: DiscMotif;
   disc_bg_primary: string;
   disc_bg_secondary: string;

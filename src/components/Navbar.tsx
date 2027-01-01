@@ -92,12 +92,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               ? 'bg-white shadow-[0_18px_50px_rgba(0,0,0,0.16)]'
               : isScrollView
                 ? 'bg-white md:w-full md:bg-[#F3F2EE]/92 md:backdrop-blur-md md:border-b md:border-[#111111]/10 shadow-[0_10px_28px_rgba(0,0,0,0.12)] md:shadow-none'
-                : 'bg-white md:bg-transparent shadow-[0_10px_28px_rgba(0,0,0,0.12)] md:shadow-none'
+                : 'bg-white md:bg-transparent shadow-[0_10px_28px_rgba(0,0,0,0.12)] md:shadow-none [@media(orientation:landscape)_and_(max-height:560px)]:w-full [@media(orientation:landscape)_and_(max-height:560px)]:bg-[#F3F2EE]/88 [@media(orientation:landscape)_and_(max-height:560px)]:backdrop-blur-sm [@media(orientation:landscape)_and_(max-height:560px)]:border-b [@media(orientation:landscape)_and_(max-height:560px)]:border-[#111111]/10'
           }`}
         >
           <nav
             aria-label="Primary Navigation"
-            className="flex items-center justify-center px-3 py-2 sm:px-4 md:pt-2.5 md:pb-1.5 gap-2 sm:gap-5 whitespace-nowrap overflow-x-auto max-w-full"
+            className="flex items-center justify-center px-3 py-2 sm:px-4 md:pt-2.5 md:pb-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:py-1.5 gap-2 sm:gap-5 whitespace-nowrap overflow-x-auto max-w-full"
           >
             <button
               type="button"

@@ -105,6 +105,10 @@ class Event(models.Model):
     # Physical Blu-ray Disc Visuals (Uploaded Disc Image + Customizable Fallback Styling)
     disc_image = models.ImageField(upload_to='disc_images/', null=True, blank=True)
     disc_image_url = models.URLField(blank=True, default='')
+
+    # Responsive Hero / Backdrop Visuals (Uploaded independently for Desktop & Mobile)
+    hero_bg_desktop = models.ImageField(upload_to='event_backgrounds/', null=True, blank=True)
+    hero_bg_mobile = models.ImageField(upload_to='event_backgrounds/', null=True, blank=True)
     disc_motif = models.CharField(
         max_length=24,
         choices=DiscMotif.choices,
@@ -181,3 +185,31 @@ class Event(models.Model):
 
     def __str__(self) -> str:
         return f'{self.official_name} ({self.registration_mode})'
+
+
+class FestivalSiteSettings(models.Model):
+    """Singleton site-wide configuration for organizer-managed public homepage backdrops."""
+
+    singleton_key = models.PositiveSmallIntegerField(default=1, unique=True, editable=False)
+    homepage_bg_desktop = models.ImageField(upload_to='site_backgrounds/', null=True, blank=True)
+    homepage_bg_mobile = models.ImageField(upload_to='site_backgrounds/', null=True, blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_site_settings',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Festival Site Settings'
+        verbose_name_plural = 'Festival Site Settings'
+
+    @classmethod
+    def get_solo(cls) -> 'FestivalSiteSettings':
+        obj, _ = cls.objects.get_or_create(singleton_key=1)
+        return obj
+
+    def __str__(self) -> str:
+        return 'FILM FEST 2027 · Site Settings'
