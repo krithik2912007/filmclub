@@ -10,6 +10,7 @@ import {
   signupUser,
   verifyOtp,
 } from '../../lib/api-client';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 
 interface AuthViewProps {
   initialResetToken?: string | null;
@@ -60,8 +61,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetToken, setResetToken] = useState(initialResetToken || '');
-  const [otpSecondsLeft, setOtpSecondsLeft] = useState(300);
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
   const [resendCooldownLeft, setResendCooldownLeft] = useState(0);
+  const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -75,13 +77,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
   }, [initialResetToken]);
 
   useEffect(() => {
-    if (mode !== 'verify-otp' && mode !== 'reset-confirm') return;
+    if (!otpSent || (mode !== 'verify-otp' && mode !== 'reset-confirm')) return;
     const id = window.setInterval(() => {
       setOtpSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
       setResendCooldownLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [mode]);
+  }, [mode, otpSent]);
 
   const activePasswordValue = mode === 'signup' ? password : newPassword;
   const pwEval = useMemo(() => evaluatePassword(activePasswordValue), [activePasswordValue]);
@@ -93,9 +95,16 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setError('');
   };
 
-  const resetTimers = (expiresIn = 300, cooldown = 45) => {
+  const startOtpTimers = (expiresIn = 300, cooldown = 45) => {
+    setOtpSent(true);
     setOtpSecondsLeft(expiresIn);
     setResendCooldownLeft(cooldown);
+  };
+
+  const clearOtpTimers = () => {
+    setOtpSent(false);
+    setOtpSecondsLeft(0);
+    setResendCooldownLeft(0);
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -109,7 +118,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       const msg = err instanceof Error ? err.message : 'Sign in failed.';
       setError(msg);
       if (msg.toLowerCase().includes('verify your email')) {
-        resetTimers(300, 0);
+        clearOtpTimers();
         setMode('verify-otp');
       }
     } finally {
@@ -133,7 +142,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       const res = await signupUser({ full_name: fullName, email, phone, password });
       setNotice(res.detail);
       setOtpCode('');
-      resetTimers(res.expires_in_seconds ?? 300, res.resend_cooldown_seconds ?? 45);
+      startOtpTimers(res.expires_in_seconds ?? 300, res.resend_cooldown_seconds ?? 45);
       setMode('verify-otp');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not sign up.');
@@ -144,7 +153,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (otpSecondsLeft <= 0) {
+    if (otpSent && otpSecondsLeft <= 0) {
       setError('OTP EXPIRED. Please request a fresh verification code.');
       return;
     }
@@ -167,7 +176,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       const res = await sendOtp(email, purpose);
       setNotice(res.detail);
       setOtpCode('');
-      resetTimers(res.expires_in_seconds ?? 300, res.resend_cooldown_seconds ?? 45);
+      startOtpTimers(res.expires_in_seconds ?? 300, res.resend_cooldown_seconds ?? 45);
       if (purpose === 'PASSWORD_RESET') setMode('reset-confirm');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send OTP.');
@@ -193,7 +202,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleResetConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     clearMessages();
-    if (otpSecondsLeft <= 0) {
+    if (otpSent && otpSecondsLeft <= 0) {
       setError('OTP EXPIRED. Request a new reset code before continuing.');
       return;
     }
@@ -209,6 +218,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     try {
       const res = await resetPassword(email, otpCode, newPassword);
       setNotice(res.detail);
+      clearOtpTimers();
       setMode('login');
       setOtpCode('');
       setNewPassword('');
@@ -248,7 +258,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   };
 
   const renderStrengthChecklist = () => (
-    <div className="border border-[#111111]/25 bg-white/80 p-3 space-y-2 text-[11.5px]">
+    <div id="auth-password-strength" className="border border-[#111111]/25 bg-white/80 p-3 space-y-2 text-[11.5px]">
       <div className="flex items-center justify-between">
         <span className="font-eyebrow text-[#111111]/65">PASSWORD STRENGTH</span>
         <span
@@ -308,7 +318,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-[2px] p-4 overflow-y-auto">
-      <div className="relative my-auto w-full max-w-md border border-[#111111] bg-[#F3F2EE] p-6 sm:p-8 text-[#111111] shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-modal-heading"
+        className="relative my-auto w-full max-w-md border border-[#111111] bg-[#F3F2EE] p-6 sm:p-8 text-[#111111] shadow-2xl"
+      >
         <button
           type="button"
           onClick={() => {
@@ -322,7 +337,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         </button>
 
         <p className="font-eyebrow text-[#891A20]">FILM FEST 2027 · ACCOUNT ACCESS</p>
-        <h2 className="mt-1 font-serif-display text-[32px] uppercase leading-none">
+        <h2 id="auth-modal-heading" className="mt-1 font-serif-display text-[32px] uppercase leading-none">
           {mode === 'login' && 'SIGN IN'}
           {mode === 'signup' && 'CREATE ACCOUNT'}
           {mode === 'verify-otp' && 'VERIFY EMAIL OTP'}
@@ -368,32 +383,66 @@ export const AuthView: React.FC<AuthViewProps> = ({
         )}
 
         {error && (
-          <p className="mt-4 border border-[#891A20] bg-[#891A20]/10 px-3 py-2 text-[12px] text-[#891A20]">
+          <p
+            id="auth-form-error"
+            role="alert"
+            className="mt-4 border border-[#891A20] bg-[#891A20]/10 px-3 py-2 text-[12px] text-[#891A20]"
+          >
             {error}
           </p>
         )}
 
         {mode === 'login' && (
-          <form onSubmit={handleLogin} className="mt-5 space-y-4">
+          <div className="mt-5 space-y-4">
+            <GoogleSignInButton
+              disabled={busy}
+              onBusyChange={setBusy}
+              onSuccess={(user) => {
+                clearMessages();
+                onSuccess(user);
+              }}
+              onError={(message) => {
+                setNotice('');
+                setError(message);
+              }}
+            />
+
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-grow border-t border-[#111111]/20" />
+              <span className="mx-3 shrink-0 font-eyebrow text-[10px] text-[#111111]/50">
+                OR CONTINUE WITH EMAIL
+              </span>
+              <div className="flex-grow border-t border-[#111111]/20" />
+            </div>
+
+            <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">EMAIL</label>
+              <label htmlFor="auth-login-email" className="block font-eyebrow text-[#111111]/70 mb-1">EMAIL</label>
               <input
+                id="auth-login-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                aria-describedby={error ? 'auth-form-error' : undefined}
                 placeholder="you@college.edu"
                 className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
               />
             </div>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">PASSWORD</label>
+              <label htmlFor="auth-login-password" className="block font-eyebrow text-[#111111]/70 mb-1">PASSWORD</label>
               <div className="relative">
                 <input
+                  id="auth-login-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  aria-describedby={error ? 'auth-form-error' : undefined}
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
@@ -421,7 +470,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 type="button"
                 onClick={() => {
                   clearMessages();
-                  resetTimers(300, 0);
+                  clearOtpTimers();
                   setMode('verify-otp');
                 }}
                 className="underline underline-offset-4 text-[#111111]/70 hover:text-[#111111] cursor-pointer"
@@ -437,14 +486,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
               {busy ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
+          </div>
         )}
 
         {mode === 'signup' && (
           <form onSubmit={handleSignup} className="mt-5 space-y-3.5">
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">FULL NAME *</label>
+              <label htmlFor="auth-signup-name" className="block font-eyebrow text-[#111111]/70 mb-1">FULL NAME *</label>
               <input
+                id="auth-signup-name"
+                name="full_name"
                 type="text"
+                autoComplete="name"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -453,9 +506,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-eyebrow text-[#111111]/70 mb-1">EMAIL *</label>
+                <label htmlFor="auth-signup-email" className="block font-eyebrow text-[#111111]/70 mb-1">EMAIL *</label>
                 <input
+                  id="auth-signup-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -463,9 +519,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-eyebrow text-[#111111]/70 mb-1">PHONE</label>
+                <label htmlFor="auth-signup-phone" className="block font-eyebrow text-[#111111]/70 mb-1">PHONE</label>
                 <input
+                  id="auth-signup-phone"
+                  name="phone"
                   type="tel"
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="98XXXXXXXX"
@@ -474,14 +533,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
             </div>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">PASSWORD *</label>
+              <label htmlFor="auth-signup-password" className="block font-eyebrow text-[#111111]/70 mb-1">PASSWORD *</label>
               <div className="relative">
                 <input
+                  id="auth-signup-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  aria-describedby="auth-password-strength"
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
@@ -496,13 +559,18 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             {renderStrengthChecklist()}
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">CONFIRM PASSWORD *</label>
+              <label htmlFor="auth-signup-confirm-password" className="block font-eyebrow text-[#111111]/70 mb-1">CONFIRM PASSWORD *</label>
               <div className="relative">
                 <input
+                  id="auth-signup-confirm-password"
+                  name="confirm_password"
                   type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  aria-invalid={confirmPassword.length > 0 && !passwordsMatch}
+                  aria-describedby={confirmPassword.length > 0 ? 'auth-signup-confirm-msg' : undefined}
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
@@ -516,6 +584,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
               {confirmPassword.length > 0 && (
                 <p
+                  id="auth-signup-confirm-msg"
                   className={`mt-1 text-[11px] font-medium ${
                     passwordsMatch ? 'text-emerald-800' : 'text-[#891A20]'
                   }`}
@@ -538,7 +607,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <form onSubmit={handleVerifyOtp} className="mt-5 space-y-4">
             <div className="flex items-center justify-between border border-[#111111]/30 bg-white px-3 py-2">
               <span className="font-eyebrow text-[#111111]/65">CODE EXPIRY</span>
-              {otpSecondsLeft > 0 ? (
+              {!otpSent ? (
+                <span className="font-mono text-[11px] font-medium text-[#111111]/60">
+                  NOT SENT YET
+                </span>
+              ) : otpSecondsLeft > 0 ? (
                 <span className="font-mono text-[13px] font-semibold text-[#111111]">
                   {formatMMSS(otpSecondsLeft)}
                 </span>
@@ -549,25 +622,34 @@ export const AuthView: React.FC<AuthViewProps> = ({
               )}
             </div>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">EMAIL</label>
+              <label htmlFor="auth-verify-email" className="block font-eyebrow text-[#111111]/70 mb-1">EMAIL</label>
               <input
+                id="auth-verify-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                aria-describedby={error ? 'auth-form-error' : undefined}
                 className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
               />
             </div>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">6-DIGIT OTP CODE</label>
+              <label htmlFor="auth-verify-otp" className="block font-eyebrow text-[#111111]/70 mb-1">6-DIGIT OTP CODE</label>
               <input
+                id="auth-verify-otp"
+                name="otp"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 required
                 maxLength={6}
                 minLength={6}
-                disabled={otpSecondsLeft <= 0}
+                disabled={otpSent && otpSecondsLeft <= 0}
                 value={otpCode}
                 onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                aria-describedby={error ? 'auth-form-error' : undefined}
                 placeholder="000000"
                 className="w-full border border-[#111111]/40 bg-white px-3 py-2 font-mono text-[16px] tracking-[0.35em] text-center disabled:opacity-50"
               />
@@ -575,16 +657,21 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <div className="flex items-center justify-between text-[11.5px]">
               <button
                 type="button"
-                disabled={busy || !email || resendCooldownLeft > 0}
+                disabled={busy || !email || (otpSent && resendCooldownLeft > 0)}
                 onClick={() => handleResendOtp('SIGNUP_VERIFY')}
                 className="underline underline-offset-4 text-[#111111]/75 hover:text-[#111111] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                {resendCooldownLeft > 0 ? `Resend OTP (${resendCooldownLeft}s)` : 'Resend OTP'}
+                {otpSent && resendCooldownLeft > 0
+                  ? `Resend OTP (${resendCooldownLeft}s)`
+                  : otpSent
+                    ? 'Resend OTP'
+                    : 'Send OTP'}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   clearMessages();
+                  clearOtpTimers();
                   setMode('login');
                 }}
                 className="underline underline-offset-4 text-[#111111]/75 hover:text-[#111111] cursor-pointer"
@@ -594,10 +681,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             <button
               type="submit"
-              disabled={busy || otpSecondsLeft <= 0}
+              disabled={busy || (otpSent && otpSecondsLeft <= 0)}
               className="w-full bg-[#111111] py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {otpSecondsLeft <= 0
+              {otpSent && otpSecondsLeft <= 0
                 ? 'OTP EXPIRED — Resend Required'
                 : busy
                   ? 'Verifying...'
@@ -613,12 +700,16 @@ export const AuthView: React.FC<AuthViewProps> = ({
               via Brevo.
             </p>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">REGISTERED EMAIL</label>
+              <label htmlFor="auth-forgot-email" className="block font-eyebrow text-[#111111]/70 mb-1">REGISTERED EMAIL</label>
               <input
+                id="auth-forgot-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                aria-describedby={error ? 'auth-form-error' : undefined}
                 placeholder="you@college.edu"
                 className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
               />
@@ -657,7 +748,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <form onSubmit={handleResetConfirm} className="mt-5 space-y-4">
             <div className="flex items-center justify-between border border-[#111111]/30 bg-white px-3 py-2">
               <span className="font-eyebrow text-[#111111]/65">RESET OTP EXPIRY</span>
-              {otpSecondsLeft > 0 ? (
+              {!otpSent ? (
+                <span className="font-mono text-[11px] font-medium text-[#111111]/60">
+                  NOT SENT YET
+                </span>
+              ) : otpSecondsLeft > 0 ? (
                 <span className="font-mono text-[13px] font-semibold text-[#111111]">
                   {formatMMSS(otpSecondsLeft)}
                 </span>
@@ -668,32 +763,42 @@ export const AuthView: React.FC<AuthViewProps> = ({
               )}
             </div>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">6-DIGIT RESET OTP</label>
+              <label htmlFor="auth-reset-otp" className="block font-eyebrow text-[#111111]/70 mb-1">6-DIGIT RESET OTP</label>
               <input
+                id="auth-reset-otp"
+                name="otp"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 required
                 maxLength={6}
                 minLength={6}
-                disabled={otpSecondsLeft <= 0}
+                disabled={otpSent && otpSecondsLeft <= 0}
                 value={otpCode}
                 onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                aria-describedby={error ? 'auth-form-error' : undefined}
                 className="w-full border border-[#111111]/40 bg-white px-3 py-2 font-mono text-[15px] tracking-[0.3em] text-center disabled:opacity-50"
               />
             </div>
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">NEW PASSWORD</label>
+              <label htmlFor="auth-reset-password" className="block font-eyebrow text-[#111111]/70 mb-1">NEW PASSWORD</label>
               <div className="relative">
                 <input
+                  id="auth-reset-password"
+                  name="new_password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  aria-describedby="auth-password-strength"
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide new password' : 'Show new password'}
                   className="absolute right-2.5 top-2.5 text-[#111111]/55 hover:text-[#111111] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -702,18 +807,24 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             {renderStrengthChecklist()}
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">CONFIRM NEW PASSWORD</label>
+              <label htmlFor="auth-reset-confirm-password" className="block font-eyebrow text-[#111111]/70 mb-1">CONFIRM NEW PASSWORD</label>
               <div className="relative">
                 <input
+                  id="auth-reset-confirm-password"
+                  name="confirm_password"
                   type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  aria-invalid={confirmPassword.length > 0 && !passwordsMatch}
+                  aria-describedby={confirmPassword.length > 0 ? 'auth-reset-confirm-msg' : undefined}
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? 'Hide confirm new password' : 'Show confirm new password'}
                   className="absolute right-2.5 top-2.5 text-[#111111]/55 hover:text-[#111111] cursor-pointer"
                 >
                   {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -721,6 +832,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
               {confirmPassword.length > 0 && (
                 <p
+                  id="auth-reset-confirm-msg"
                   className={`mt-1 text-[11px] font-medium ${
                     passwordsMatch ? 'text-emerald-800' : 'text-[#891A20]'
                   }`}
@@ -732,16 +844,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <div className="flex items-center justify-between text-[11.5px]">
               <button
                 type="button"
-                disabled={busy || !email || resendCooldownLeft > 0}
+                disabled={busy || !email || (otpSent && resendCooldownLeft > 0)}
                 onClick={() => handleResendOtp('PASSWORD_RESET')}
                 className="underline underline-offset-4 text-[#111111]/75 hover:text-[#111111] cursor-pointer disabled:opacity-45"
               >
-                {resendCooldownLeft > 0 ? `Resend OTP (${resendCooldownLeft}s)` : 'Resend Reset OTP'}
+                {otpSent && resendCooldownLeft > 0
+                  ? `Resend OTP (${resendCooldownLeft}s)`
+                  : 'Resend Reset OTP'}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   clearMessages();
+                  clearOtpTimers();
                   setMode('login');
                 }}
                 className="underline underline-offset-4 text-[#111111]/75 hover:text-[#111111] cursor-pointer"
@@ -751,7 +866,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             <button
               type="submit"
-              disabled={busy || otpSecondsLeft <= 0}
+              disabled={busy || (otpSent && otpSecondsLeft <= 0)}
               className="w-full bg-[#111111] py-2.5 text-[12px] font-medium uppercase tracking-wider text-[#F3F2EE] hover:bg-[#891A20] cursor-pointer disabled:opacity-50"
             >
               {busy ? 'Updating...' : 'Reset Password'}
@@ -762,19 +877,24 @@ export const AuthView: React.FC<AuthViewProps> = ({
         {mode === 'reset-token' && (
           <form onSubmit={handleResetTokenSubmit} className="mt-5 space-y-4">
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">NEW PASSWORD</label>
+              <label htmlFor="auth-token-password" className="block font-eyebrow text-[#111111]/70 mb-1">NEW PASSWORD</label>
               <div className="relative">
                 <input
+                  id="auth-token-password"
+                  name="new_password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  aria-describedby="auth-password-strength"
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide new password' : 'Show new password'}
                   className="absolute right-2.5 top-2.5 text-[#111111]/55 hover:text-[#111111] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -783,18 +903,24 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             {renderStrengthChecklist()}
             <div>
-              <label className="block font-eyebrow text-[#111111]/70 mb-1">CONFIRM NEW PASSWORD</label>
+              <label htmlFor="auth-token-confirm-password" className="block font-eyebrow text-[#111111]/70 mb-1">CONFIRM NEW PASSWORD</label>
               <div className="relative">
                 <input
+                  id="auth-token-confirm-password"
+                  name="confirm_password"
                   type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  aria-invalid={confirmPassword.length > 0 && !passwordsMatch}
+                  aria-describedby={confirmPassword.length > 0 ? 'auth-token-confirm-msg' : undefined}
                   className="w-full border border-[#111111]/40 bg-white px-3 py-2 pr-10 text-[13px]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? 'Hide confirm new password' : 'Show confirm new password'}
                   className="absolute right-2.5 top-2.5 text-[#111111]/55 hover:text-[#111111] cursor-pointer"
                 >
                   {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -802,6 +928,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
               {confirmPassword.length > 0 && (
                 <p
+                  id="auth-token-confirm-msg"
                   className={`mt-1 text-[11px] font-medium ${
                     passwordsMatch ? 'text-emerald-800' : 'text-[#891A20]'
                   }`}

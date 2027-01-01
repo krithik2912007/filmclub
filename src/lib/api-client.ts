@@ -28,8 +28,26 @@ import type {
   TicketRecord,
 } from '../types/api';
 
+import { broadcastAuthEvent } from './authSync';
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 let cachedCsrfToken: string | null = null;
+let authRejectionListener: ((status: 401 | 403) => void) | null = null;
+
+export function setAuthRejectionListener(
+  listener: ((status: 401 | 403) => void) | null
+): void {
+  authRejectionListener = listener;
+}
+
+function shouldNotifyAuthRejection(path: string, status: number): status is 401 | 403 {
+  if (status !== 401 && status !== 403) return false;
+  return !path.startsWith('/api/auth/');
+}
+
+export function resetCachedCsrfToken(): void {
+  cachedCsrfToken = null;
+}
 
 function getCookie(name: string): string | null {
   const match = document.cookie.match(new RegExp(`(^|;\\s*)${name}=([^;]*)`));
@@ -67,6 +85,9 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    if (shouldNotifyAuthRejection(path, res.status)) {
+      authRejectionListener?.(res.status);
+    }
     const msg =
       (data as { detail?: string })?.detail ||
       (typeof data === 'object' && data !== null
@@ -130,10 +151,15 @@ export async function verifyOtp(
   purpose: 'SIGNUP_VERIFY' | 'LOGIN_OTP' = 'SIGNUP_VERIFY'
 ): Promise<{ authenticated: boolean; user: AuthUser }> {
   await ensureCsrfCookie();
-  return apiRequest('/api/auth/otp/verify/', {
+  const res = await apiRequest<{ authenticated: boolean; user: AuthUser }>('/api/auth/otp/verify/', {
     method: 'POST',
     body: JSON.stringify({ email, code, purpose }),
   });
+  if (res.authenticated) {
+    resetCachedCsrfToken();
+    broadcastAuthEvent('login');
+  }
+  return res;
 }
 
 export async function resetPassword(
@@ -142,10 +168,13 @@ export async function resetPassword(
   new_password: string
 ): Promise<{ detail: string }> {
   await ensureCsrfCookie();
-  return apiRequest('/api/auth/password-reset/', {
+  const res = await apiRequest<{ detail: string }>('/api/auth/password-reset/', {
     method: 'POST',
     body: JSON.stringify({ email, code, new_password }),
   });
+  resetCachedCsrfToken();
+  broadcastAuthEvent('logout');
+  return res;
 }
 
 export async function requestPasswordResetLink(
@@ -164,10 +193,13 @@ export async function confirmPasswordResetToken(
   confirm_password: string
 ): Promise<{ detail: string }> {
   await ensureCsrfCookie();
-  return apiRequest('/api/auth/password-reset/confirm/', {
+  const res = await apiRequest<{ detail: string }>('/api/auth/password-reset/confirm/', {
     method: 'POST',
     body: JSON.stringify({ token, new_password, confirm_password }),
   });
+  resetCachedCsrfToken();
+  broadcastAuthEvent('logout');
+  return res;
 }
 
 export async function loginUser(
@@ -175,15 +207,33 @@ export async function loginUser(
   password: string
 ): Promise<{ authenticated: boolean; user: AuthUser }> {
   await ensureCsrfCookie();
-  return apiRequest('/api/auth/login/', {
+  const res = await apiRequest<{ authenticated: boolean; user: AuthUser }>('/api/auth/login/', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
+  resetCachedCsrfToken();
+  broadcastAuthEvent('login');
+  return res;
+}
+
+export async function loginWithGoogle(
+  credential: string
+): Promise<{ authenticated: boolean; user: AuthUser }> {
+  await ensureCsrfCookie();
+  const res = await apiRequest<{ authenticated: boolean; user: AuthUser }>('/api/auth/google/', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  });
+  resetCachedCsrfToken();
+  broadcastAuthEvent('login');
+  return res;
 }
 
 export async function logoutUser(): Promise<void> {
   await ensureCsrfCookie();
   await apiRequest('/api/auth/logout/', { method: 'POST' });
+  resetCachedCsrfToken();
+  broadcastAuthEvent('logout');
 }
 
 export async function fetchPublicEvents(): Promise<FestivalEvent[]> {
@@ -326,6 +376,9 @@ async function checkInRequest<T>(path: string, payload: {
   });
   const data = (await res.json()) as T & { detail?: string };
   if (res.status === 401 || res.status === 403 || res.status >= 500) {
+    if (shouldNotifyAuthRejection(path, res.status)) {
+      authRejectionListener?.(res.status);
+    }
     throw new Error(data.detail || `Check-in request failed (${res.status})`);
   }
   return data;
