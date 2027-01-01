@@ -10,6 +10,7 @@ interface EditorialChromeProps {
   onOpenDossier: () => void;
   isSettling?: boolean;
   isZoomingIntoDossier?: boolean;
+  isPrimaryHeading?: boolean;
 }
 
 const StarRow: React.FC<{ rating: number }> = ({ rating }) => (
@@ -40,7 +41,9 @@ const QuoteColumn: React.FC<{ quote: PullQuote; delayBase: number; className?: s
   delayBase,
   className = '',
 }) => (
-  <div className={`flex flex-col items-center text-center gap-3 min-w-[230px] sm:min-w-[260px] ${className}`}>
+  <div
+    className={`flex flex-col items-center text-center gap-2 sm:gap-2.5 max-w-[min(92vw,560px)] bg-[#F3F2EE]/82 backdrop-blur-[6px] border border-[#111111]/10 px-4 py-2 sm:px-6 sm:py-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.06)] [@media(orientation:landscape)_and_(max-height:560px)]:px-3 [@media(orientation:landscape)_and_(max-height:560px)]:py-1.5 ${className}`}
+  >
     <motion.div
       initial={{ opacity: 0, scale: 0.88 }}
       animate={{ opacity: 1, scale: 1 }}
@@ -59,13 +62,13 @@ const QuoteColumn: React.FC<{ quote: PullQuote; delayBase: number; className?: s
           {quote.publication}
         </motion.p>
       </div>
-      <div className="font-pullquote text-[18px] sm:text-[21px] text-[#111111]">
+      <div className="font-pullquote text-[14.5px] sm:text-[18px] md:text-[20px] leading-snug text-[#111111] text-balance break-words">
         <span className="block overflow-hidden">
           <motion.span
             initial={{ y: '115%' }}
             animate={{ y: '0%' }}
             transition={{ duration: 0.42, delay: delayBase + 0.08, ease: [0.32, 0.72, 0, 1] }}
-            className="block whitespace-nowrap"
+            className="block"
           >
             {quote.quoteLine1}
           </motion.span>
@@ -76,7 +79,7 @@ const QuoteColumn: React.FC<{ quote: PullQuote; delayBase: number; className?: s
               initial={{ y: '115%' }}
               animate={{ y: '0%' }}
               transition={{ duration: 0.42, delay: delayBase + 0.14, ease: [0.32, 0.72, 0, 1] }}
-              className="block whitespace-nowrap"
+              className="block"
             >
               {quote.quoteLine2}
             </motion.span>
@@ -94,6 +97,7 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
   onOpenDossier,
   isSettling = false,
   isZoomingIntoDossier = false,
+  isPrimaryHeading = true,
 }) => {
   const feeUnit = event.registration_mode === 'INDIVIDUAL' ? 'per participant' : 'per team';
   const feeText = event.fee_paise > 0 ? `₹${event.fee_rupees} ${feeUnit}` : 'Free Entry';
@@ -117,17 +121,17 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
     },
   ];
 
-  const quotes: PullQuote[] =
-    event.pull_quotes && event.pull_quotes.length > 0
-      ? event.pull_quotes
-      : [
-          {
-            publication: 'FILM FEST 2027 · REC',
-            quoteLine1: `“${(event.tagline || event.official_name).toUpperCase().slice(0, 26)}”`,
-            quoteLine2: event.is_registration_open ? 'REGISTRATIONS OPEN' : 'EVENT DOSSIER READY',
-            stars: 5,
-          },
-        ];
+  const trimmedTagline = (event.tagline || '').trim();
+  const quotes: PullQuote[] = trimmedTagline
+    ? [
+        {
+          publication: 'FILM FEST 2027 · REC',
+          quoteLine1: `“${trimmedTagline}”`,
+          quoteLine2: event.is_registration_open ? 'REGISTRATIONS OPEN' : 'REGISTRATIONS CLOSED',
+          stars: 5,
+        },
+      ]
+    : [];
 
   return (
     <>
@@ -146,14 +150,26 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
             className="flex flex-col gap-2 [@media(orientation:landscape)_and_(max-height:560px)]:gap-1"
           >
             <div className="overflow-hidden">
-              <motion.h1
-                initial={{ y: '110%' }}
-                animate={{ y: '0%' }}
-                transition={{ duration: 0.44, ease: [0.32, 0.72, 0, 1] }}
-                className="font-serif-display text-[28px] lg:text-[31px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[20px] [@media(orientation:landscape)_and_(max-height:560px)]:leading-[1.05] uppercase text-[#111111]"
-              >
-                {event.official_name}
-              </motion.h1>
+              {isPrimaryHeading ? (
+                <motion.h1
+                  initial={{ y: '110%' }}
+                  animate={{ y: '0%' }}
+                  transition={{ duration: 0.44, ease: [0.32, 0.72, 0, 1] }}
+                  className="font-serif-display text-[28px] lg:text-[31px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[20px] [@media(orientation:landscape)_and_(max-height:560px)]:leading-[1.05] uppercase text-[#111111]"
+                >
+                  {event.official_name}
+                </motion.h1>
+              ) : (
+                <motion.p
+                  aria-hidden="true"
+                  initial={{ y: '110%' }}
+                  animate={{ y: '0%' }}
+                  transition={{ duration: 0.44, ease: [0.32, 0.72, 0, 1] }}
+                  className="font-serif-display text-[28px] lg:text-[31px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[20px] [@media(orientation:landscape)_and_(max-height:560px)]:leading-[1.05] uppercase text-[#111111]"
+                >
+                  {event.official_name}
+                </motion.p>
+              )}
             </div>
 
             <div className="flex flex-col">
@@ -229,37 +245,32 @@ export const EditorialChrome: React.FC<EditorialChromeProps> = ({
         </AnimatePresence>
       </motion.aside>
 
-      {/* BOTTOM PULL-QUOTES (hidden on small mobile like A24 to keep the chevron stage clean) */}
-      <motion.div
-        animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
-        transition={{ duration: 0.2 }}
-        className="order-3 hidden md:flex pointer-events-none z-40 w-full flex-col items-center justify-end pb-5 px-4 [@media(orientation:landscape)_and_(max-height:560px)]:pb-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:pt-1 [@media(orientation:landscape)_and_(max-height:560px)]:pl-[230px]"
-      >
-        <AnimatePresence mode="popLayout" initial={false}>
-          {!isSettling && (
-            <motion.div
-              key={`${event.slug}-quotes`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, transition: { duration: 0.14 } }}
-              className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-12 [@media(orientation:landscape)_and_(max-height:560px)]:gap-4"
-            >
-              <QuoteColumn
-                quote={quotes[0]}
-                delayBase={0.02}
-                className="[@media(orientation:landscape)_and_(max-height:560px)]:gap-1 [@media(orientation:landscape)_and_(max-height:560px)]:[&_.font-pullquote]:text-[13.5px] [@media(orientation:landscape)_and_(max-height:560px)]:[&_.font-pullquote]:leading-tight"
-              />
-              {quotes[1] && (
+      {/* BOTTOM TAGLINE / HERO QUOTE (sourced directly from Event.tagline; hidden when empty) */}
+      {quotes.length > 0 && (
+        <motion.div
+          animate={{ opacity: isZoomingIntoDossier ? 0 : 1 }}
+          transition={{ duration: 0.2 }}
+          className="order-3 flex pointer-events-none z-40 w-full flex-col items-center justify-end pb-20 md:pb-5 px-4 [@media(orientation:landscape)_and_(max-height:560px)]:pb-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:pt-1 [@media(orientation:landscape)_and_(max-height:560px)]:pl-[230px]"
+        >
+          <AnimatePresence mode="popLayout" initial={false}>
+            {!isSettling && (
+              <motion.div
+                key={`${event.slug}-tagline`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, transition: { duration: 0.14 } }}
+                className="flex flex-col items-center justify-center"
+              >
                 <QuoteColumn
-                  quote={quotes[1]}
-                  delayBase={0.08}
-                  className="hidden sm:flex [@media(orientation:landscape)_and_(max-height:560px)]:hidden"
+                  quote={quotes[0]}
+                  delayBase={0.02}
+                  className="[@media(orientation:landscape)_and_(max-height:560px)]:gap-1 [@media(orientation:landscape)_and_(max-height:560px)]:[&_.font-pullquote]:text-[13px] [@media(orientation:landscape)_and_(max-height:560px)]:[&_.font-pullquote]:leading-tight"
                 />
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      )}
     </>
   );
 };

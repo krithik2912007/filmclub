@@ -90,7 +90,6 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
   onOpenMyBookings,
   onBackToStage,
   onJumpNextEvent,
-  onOpenAdmin,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const rulesSectionRef = useRef<HTMLElement>(null);
@@ -741,7 +740,10 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
         ? Math.max(0, event.max_team_size - 1)
         : 12;
 
-  const taglineWords = (event.tagline || event.official_name).replace(/[.“”"]/g, '').split(' ');
+  const trimmedTagline = (event.tagline || '').trim();
+  const taglineWords = trimmedTagline
+    ? trimmedTagline.replace(/[“”"]/g, '').split(/\s+/).filter(Boolean)
+    : [];
   const splitA = taglineWords.slice(0, Math.ceil(taglineWords.length / 3)).join(' ').toUpperCase();
   const splitB = taglineWords
     .slice(Math.ceil(taglineWords.length / 3), Math.ceil((taglineWords.length * 2) / 3))
@@ -756,7 +758,7 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.38, ease: [0.32, 0.72, 0, 1] }}
-      className="fixed inset-0 z-40 overflow-y-auto overflow-x-hidden bg-[#F3F2EE] text-[#111111] swiss-scroll pt-6 md:pt-14 pb-20 md:pb-0"
+      className="fixed inset-0 z-40 overflow-y-auto overflow-x-hidden bg-[#F3F2EE] text-[#111111] swiss-scroll pt-6 md:pt-14 pb-24 md:pb-0"
     >
       <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 sm:px-8 pt-2">
         <button
@@ -850,13 +852,15 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
             >
               <span className="a24-btn-label">VIEW RULES</span>
             </button>
-            <button
-              type="button"
-              onClick={() => smoothScrollToSection(registerSectionRef.current)}
-              className="a24-btn px-5 sm:px-7 py-3 font-serif-display text-[20px] sm:text-[24px] uppercase tracking-[-0.02em] text-[#111111] hover:text-[#891A20] cursor-pointer"
-            >
-              <span className="a24-btn-label">REGISTER CREW</span>
-            </button>
+            {event.is_registration_open && (
+              <button
+                type="button"
+                onClick={() => smoothScrollToSection(registerSectionRef.current)}
+                className="a24-btn px-5 sm:px-7 py-3 font-serif-display text-[20px] sm:text-[24px] uppercase tracking-[-0.02em] text-[#111111] hover:text-[#891A20] cursor-pointer"
+              >
+                <span className="a24-btn-label">REGISTER CREW</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -909,28 +913,38 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
         </svg>
 
         <div className="relative z-20 flex flex-col gap-6 sm:gap-10 lg:gap-14 [@media(orientation:landscape)_and_(max-height:560px)]:gap-5">
-          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-end">
-            <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 text-right break-words">
-              {splitA}
-            </span>
-          </div>
-          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-            <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 break-words">
-              {splitB}
-            </span>
-            <button
-              type="button"
-              onClick={() => smoothScrollToSection(registerSectionRef.current)}
-              className="a24-btn px-4 py-2 font-eyebrow text-white cursor-pointer shrink-0"
-            >
-              <span className="a24-btn-label">REGISTER CREW</span>
-            </button>
-          </div>
-          <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-center sm:justify-between">
-            <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 text-center sm:text-left break-words">
-              {splitC}
-            </span>
-          </div>
+          {splitA && (
+            <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-end">
+              <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 text-right break-words">
+                {splitA}
+              </span>
+            </div>
+          )}
+          {(splitB || event.is_registration_open) && (
+            <div className={`border-b border-white/25 px-5 sm:px-14 pb-2 flex flex-wrap items-center gap-3 sm:gap-4 ${splitB ? 'justify-between' : 'justify-center sm:justify-end'}`}>
+              {splitB && (
+                <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 break-words">
+                  {splitB}
+                </span>
+              )}
+              {event.is_registration_open && (
+                <button
+                  type="button"
+                  onClick={() => smoothScrollToSection(registerSectionRef.current)}
+                  className="a24-btn px-4 py-2 font-eyebrow text-white cursor-pointer shrink-0"
+                >
+                  <span className="a24-btn-label">REGISTER CREW</span>
+                </button>
+              )}
+            </div>
+          )}
+          {splitC && (
+            <div className="border-b border-white/25 px-5 sm:px-14 pb-2 flex justify-center sm:justify-between">
+              <span className="font-serif-display text-[26px] sm:text-[44px] lg:text-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:text-[28px] tracking-[0.04em] opacity-95 text-center sm:text-left break-words">
+                {splitC}
+              </span>
+            </div>
+          )}
         </div>
       </section>
 
@@ -1116,16 +1130,12 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
             <div className="flex items-start gap-3 border border-[#111111]/25 bg-[#F3F2EE] p-4 text-[13px]">
               <Lock className="h-4 w-4 text-[#111111]/65 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-medium">Registrations are not open yet for {event.official_name}.</p>
-                {onOpenAdmin && (
-                  <button
-                    type="button"
-                    onClick={onOpenAdmin}
-                    className="text-[12px] underline underline-offset-4 text-[#891A20] cursor-pointer"
-                  >
-                    Organizer? Open registrations in Admin Studio →
-                  </button>
-                )}
+                <p className="font-medium">
+                  Registrations are currently closed for {event.official_name}.
+                </p>
+                <p className="text-[12px] text-[#111111]/70 leading-relaxed">
+                  Please check back later or contact the Film Club REC organizers for updates.
+                </p>
               </div>
             </div>
           ) : !currentUser ? (

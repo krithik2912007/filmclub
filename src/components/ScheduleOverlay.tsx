@@ -35,8 +35,8 @@ export const ScheduleOverlay: React.FC<ScheduleOverlayProps> = ({
       className="fixed inset-0 z-40 overflow-y-auto bg-[#F3F2EE]/96 backdrop-blur-sm pt-14 pb-24 px-4 sm:px-8 swiss-scroll"
     >
       <div className="mx-auto max-w-4xl pt-4">
-        <div className="flex items-end justify-between border-b border-[#111111] pb-4">
-          <div>
+        <div className="flex items-end justify-between gap-3 border-b border-[#111111] pb-4">
+          <div className="min-w-0">
             <p className="font-eyebrow text-[#111111]/65 mb-1">
               FILM CLUB REC · RAJALAKSHMI ENGINEERING COLLEGE
             </p>
@@ -47,7 +47,7 @@ export const ScheduleOverlay: React.FC<ScheduleOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 border border-[#111111] px-3 py-1.5 text-[11px] font-medium text-[#111111] hover:bg-[#111111] hover:text-[#F3F2EE] transition-colors cursor-pointer"
+            className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 border border-[#111111] px-3 py-1.5 text-[11px] font-medium text-[#111111] hover:bg-[#111111] hover:text-[#F3F2EE] transition-colors cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
             <span>Back to Stage</span>

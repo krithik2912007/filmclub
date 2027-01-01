@@ -33,8 +33,20 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+export function isPrologueSkipRequested(searchString?: string): boolean {
+  const raw =
+    searchString !== undefined
+      ? searchString
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+  const search = new URLSearchParams(raw);
+  return (search.get('prologue') || '').trim().toLowerCase() === 'skip';
+}
+
 export function shouldPlayPrologue(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isPrologueSkipRequested()) return false;
   if (prefersReducedMotion()) return false;
   if (isOperationalRequestContext()) return false;
 

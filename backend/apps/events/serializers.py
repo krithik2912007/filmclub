@@ -464,6 +464,12 @@ class EventAdminSerializer(EventPublicSerializer):
     def validate_description(self, value):
         return sanitize_editorial_rich_text(value)
 
+    def validate_tagline(self, value):
+        cleaned = str(value or '').strip()
+        if len(cleaned) > 240:
+            raise serializers.ValidationError('Event tagline must be 240 characters or fewer.')
+        return cleaned
+
     def validate_eligibility(self, value):
         return sanitize_editorial_rich_text(value)
 

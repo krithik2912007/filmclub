@@ -57,6 +57,7 @@ interface AdminEventsViewProps {
   routeState: AdminRouteState;
   onRouteChange: (patch: Partial<AdminRouteState>, pushHistory?: boolean) => void;
   onOpenScanner?: (eventSlug?: string) => void;
+  onOpenProfile?: () => void;
   onAuthChange: (user: AuthUser | null) => void;
   onEventsMutated: () => Promise<void>;
   onSiteSettingsMutated?: (settings: FestivalSiteSettings) => void;
@@ -348,6 +349,7 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
   routeState,
   onRouteChange,
   onOpenScanner,
+  onOpenProfile,
   onAuthChange,
   onEventsMutated,
   onSiteSettingsMutated,
@@ -861,16 +863,28 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {currentUser?.is_operations_staff && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 border border-[#111111]/40 px-3 py-1.5 text-[11.5px] font-medium hover:border-[#111111] cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Sign Out ({currentUser.email})</span>
-              </button>
+              <>
+                {onOpenProfile && (
+                  <button
+                    type="button"
+                    onClick={onOpenProfile}
+                    className="inline-flex items-center gap-1.5 border border-[#111111]/30 px-3 py-1.5 text-[11.5px] font-medium hover:border-[#111111] cursor-pointer"
+                    title="Open Profile"
+                  >
+                    <span>{currentUser.full_name || currentUser.email}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 border border-[#111111]/40 px-3 py-1.5 text-[11.5px] font-medium hover:border-[#111111] cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{onOpenProfile ? 'Sign Out' : `Sign Out (${currentUser.email})`}</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1657,13 +1671,29 @@ export const AdminEventsView: React.FC<AdminEventsViewProps> = ({
               <div className="border-t border-[#111111]/20 pt-5 space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block font-eyebrow text-[#111111]/70 mb-1">TAGLINE</label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label
+                        htmlFor="event-tagline-input"
+                        className="block font-eyebrow text-[#111111]/70"
+                      >
+                        EVENT TAGLINE / HERO QUOTE
+                      </label>
+                      <span className="font-mono text-[10px] text-[#111111]/50">
+                        {draft.tagline.length} / 240
+                      </span>
+                    </div>
                     <input
+                      id="event-tagline-input"
                       type="text"
+                      maxLength={240}
                       value={draft.tagline}
                       onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+                      placeholder="e.g., Where student cinema commands the dark."
                       className="w-full border border-[#111111]/40 bg-white px-3 py-2 text-[13px]"
                     />
+                    <p className="mt-1 text-[11px] text-[#111111]/55">
+                      Displayed beneath the homepage disc and in this event&apos;s dossier hero banner. Leave blank to hide.
+                    </p>
                   </div>
                   <div>
                     <label className="block font-eyebrow text-[#111111]/70 mb-1">
