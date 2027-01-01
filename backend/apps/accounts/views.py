@@ -5,12 +5,15 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -207,6 +210,47 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    # Strictly accept ONLY the Google ID token; never accept email, user_id, or role from client.
+    credential = serializers.CharField(write_only=True, trim_whitespace=True, min_length=20, max_length=4096)
+
+
+GOOGLE_VALID_ISSUERS = frozenset({'https://accounts.google.com', 'accounts.google.com'})
+
+
+def _is_allowed_google_email_domain(email: str) -> bool:
+    allowed = tuple(getattr(settings, 'GOOGLE_ALLOWED_DOMAINS', ('rajalakshmi.edu.in',)))
+    if '*' in allowed:
+        return True
+    if not allowed or '@' not in email:
+        return False
+    domain = email.rsplit('@', 1)[1].strip().lower()
+    return domain in allowed
+
+
+def _verify_google_id_token(raw_token: str, expected_client_id: str) -> dict:
+    """Verify Google ID token signature, audience, issuer, expiry, and email verification server-side."""
+    claims = google_id_token.verify_oauth2_token(
+        raw_token,
+        google_requests.Request(),
+        audience=expected_client_id,
+    )
+    issuer = str(claims.get('iss') or '').strip()
+    if issuer not in GOOGLE_VALID_ISSUERS:
+        raise ValueError('Invalid Google token issuer.')
+    aud = str(claims.get('aud') or '').strip()
+    if aud != expected_client_id:
+        raise ValueError('Google token audience mismatch.')
+    if not claims.get('sub'):
+        raise ValueError('Google token missing subject identifier.')
+    if claims.get('email_verified') is not True:
+        raise ValueError('Google email address is not verified.')
+    email = str(claims.get('email') or '').strip().lower()
+    if not email or '@' not in email:
+        raise ValueError('Google token missing email address.')
+    return claims
 
 
 class CsrfTokenView(APIView):
@@ -478,6 +522,129 @@ class LoginView(APIView):
             )
 
         login(request, user)
+        return Response({'authenticated': True, 'user': UserPublicSerializer(user).data})
+
+
+@method_decorator(csrf_protect, name='dispatch')
+class GoogleLoginView(APIView):
+    """Verify Google ID token server-side and issue a standard Django session cookie."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ResilientScopedRateThrottle]
+    throttle_scope = 'google_login'
+
+    def post(self, request):
+        expected_client_id = (getattr(settings, 'GOOGLE_OAUTH_CLIENT_ID', '') or '').strip()
+        if not expected_client_id or 'replace-with' in expected_client_id.lower():
+            return Response(
+                {'detail': 'Google Sign-In is not configured on the server yet.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        serializer = GoogleLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        raw_token = serializer.validated_data['credential']
+
+        try:
+            claims = _verify_google_id_token(raw_token, expected_client_id)
+        except (ValueError, GoogleAuthError):
+            return Response(
+                {'detail': 'Invalid or expired Google sign-in token. Please try again.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        google_sub = str(claims['sub']).strip()
+        email = str(claims['email']).strip().lower()
+        google_name = str(claims.get('name') or '').strip()[:150]
+
+        if not _is_allowed_google_email_domain(email):
+            allowed = tuple(getattr(settings, 'GOOGLE_ALLOWED_DOMAINS', ('rajalakshmi.edu.in',)))
+            domain_label = ', '.join(f'@{d}' for d in allowed) if allowed else 'authorized college domains'
+            return Response(
+                {
+                    'detail': (
+                        f'Google Sign-In is restricted to {domain_label} email accounts. '
+                        'Please use your college Google account or sign in with email OTP.'
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        linked_existing = False
+        created_new = False
+
+        try:
+            with transaction.atomic():
+                user = User.objects.select_for_update().filter(google_sub=google_sub).first()
+                if user is None:
+                    existing_by_email = User.objects.select_for_update().filter(email=email).first()
+                    if existing_by_email is not None:
+                        if not existing_by_email.is_active:
+                            return Response(
+                                {'detail': 'This account is inactive. Please contact the organizers.'},
+                                status=status.HTTP_403_FORBIDDEN,
+                            )
+                        if existing_by_email.google_sub and existing_by_email.google_sub != google_sub:
+                            return Response(
+                                {
+                                    'detail': (
+                                        'This email is already linked to a different Google account. '
+                                        'Please sign in using email OTP or contact the organizers.'
+                                    )
+                                },
+                                status=status.HTTP_409_CONFLICT,
+                            )
+                        existing_by_email.google_sub = google_sub
+                        update_fields = ['google_sub', 'updated_at']
+                        if not existing_by_email.is_verified:
+                            existing_by_email.is_verified = True
+                            update_fields.append('is_verified')
+                        if not existing_by_email.full_name and google_name:
+                            existing_by_email.full_name = google_name
+                            update_fields.append('full_name')
+                        # Strictly preserve role, is_staff, is_superuser, phone, bookings, payments, tickets.
+                        existing_by_email.save(update_fields=update_fields)
+                        user = existing_by_email
+                        linked_existing = True
+                    else:
+                        user = User.objects.create_user(
+                            email=email,
+                            password=None,
+                            full_name=google_name,
+                            role=User.Role.PARTICIPANT,
+                            is_verified=True,
+                            is_staff=False,
+                            is_superuser=False,
+                            google_sub=google_sub,
+                        )
+                        created_new = True
+                else:
+                    if not user.is_active:
+                        return Response(
+                            {'detail': 'This account is inactive. Please contact the organizers.'},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    # Note: do NOT overwrite email/role if changed externally; enforce domain check on token email above.
+                    if not user.is_verified:
+                        user.is_verified = True
+                        user.save(update_fields=['is_verified', 'updated_at'])
+        except IntegrityError:
+            return Response(
+                {'detail': 'Could not complete Google Sign-In due to a concurrent update. Please retry.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        login(request, user)
+        log_audit_event(
+            actor=user,
+            action='GOOGLE_LOGIN_LINKED' if linked_existing else 'GOOGLE_LOGIN_SUCCESS',
+            target_type='User',
+            target_id=user.id,
+            reason='Linked verified Google identity to existing account'
+            if linked_existing
+            else ('Created participant account via Google Sign-In' if created_new else 'Signed in via Google'),
+            metadata={'linked_existing': linked_existing, 'created_new': created_new},
+        )
         return Response({'authenticated': True, 'user': UserPublicSerializer(user).data})
 
 

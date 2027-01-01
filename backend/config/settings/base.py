@@ -152,11 +152,19 @@ DRF_NUM_PROXIES = int(_raw_num_proxies) if _raw_num_proxies.isdigit() else None
 
 THROTTLE_FAIL_CLOSED_SCOPES = frozenset({
     'login',
+    'google_login',
     'otp_send',
     'otp_verify',
     'password_reset',
     'password_reset_confirm',
 })
+
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get('GOOGLE_OAUTH_CLIENT_ID', '').strip()
+GOOGLE_ALLOWED_DOMAINS = tuple(
+    domain.strip().lower().lstrip('@')
+    for domain in os.environ.get('GOOGLE_ALLOWED_DOMAINS', 'rajalakshmi.edu.in').split(',')
+    if domain.strip()
+)
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
@@ -170,6 +178,7 @@ REST_FRAMEWORK = {
     'NUM_PROXIES': DRF_NUM_PROXIES,
     'DEFAULT_THROTTLE_RATES': {
         'login': '10/min',
+        'google_login': '15/min',
         'otp_send': '5/min',
         'otp_verify': '10/min',
         'password_reset': '5/min',

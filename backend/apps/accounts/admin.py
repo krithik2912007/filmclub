@@ -12,11 +12,11 @@ class UserAdmin(BaseUserAdmin):
 
     fieldsets = (
         (None, {'fields': ('email', 'password')}),
-        ('Profile', {'fields': ('full_name', 'phone', 'role', 'is_verified')}),
+        ('Profile', {'fields': ('full_name', 'phone', 'role', 'is_verified', 'google_sub')}),
         ('Permissions', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
         ('Timestamps', {'fields': ('last_login', 'created_at', 'updated_at')}),
     )
-    readonly_fields = ('last_login', 'created_at', 'updated_at')
+    readonly_fields = ('google_sub', 'last_login', 'created_at', 'updated_at')
     add_fieldsets = (
         (
             None,
