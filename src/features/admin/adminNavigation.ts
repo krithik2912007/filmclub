@@ -6,7 +6,7 @@ import type {
   PaymentHealthResponse,
 } from '../../types/api';
 
-export type AppView = 'events' | 'schedule' | 'dossier' | 'admin' | 'bookings' | 'checkin';
+export type AppView = 'events' | 'schedule' | 'dossier' | 'admin' | 'bookings' | 'checkin' | 'profile';
 export type AdminTab = 'overview' | 'events' | 'bookings' | 'finance' | 'outbox' | 'roles';
 export type AdminOpsSubTab = 'authorized' | 'attempts' | 'financial' | 'webhooks' | 'runs';
 
@@ -30,9 +30,266 @@ export interface ParsedAppRoute {
   view: AppView;
   eventSlug: string;
   admin: AdminRouteState;
+  isUnknownView?: boolean;
 }
 
-const VALID_VIEWS = new Set<AppView>(['events', 'schedule', 'dossier', 'admin', 'bookings', 'checkin']);
+const VALID_VIEWS = new Set<AppView>(['events', 'schedule', 'dossier', 'admin', 'bookings', 'checkin', 'profile']);
+const PROTECTED_VIEWS = new Set<AppView>(['admin', 'bookings', 'checkin', 'profile']);
+
+export function isProtectedView(view: AppView): boolean {
+  return PROTECTED_VIEWS.has(view);
+}
+
+export type ProtectedView = 'admin' | 'bookings' | 'checkin' | 'profile';
+
+export interface PendingProtectedRoute {
+  view: ProtectedView;
+  eventSlug: string;
+  admin: AdminRouteState;
+}
+
+export function getProtectedRouteAccessMessage(view: AppView): {
+  title: string;
+  description: string;
+} {
+  switch (view) {
+    case 'profile':
+      return {
+        title: 'Sign in to view your profile',
+        description:
+          'Your account details are private. Sign in with your verified account to open your profile.',
+      };
+    case 'bookings':
+      return {
+        title: 'Sign in to view your bookings',
+        description:
+          'Sign in to access your event registrations, payment status, and QR entry passes.',
+      };
+    case 'checkin':
+      return {
+        title: 'Authorized sign-in required',
+        description:
+          'The Check-In Scanner is restricted to authorized volunteers, coordinators, and festival admins.',
+      };
+    case 'admin':
+      return {
+        title: 'Authorized sign-in required',
+        description:
+          'The Admin Dashboard is restricted to authorized coordinators, finance admins, and festival admins.',
+      };
+    default:
+      return {
+        title: 'Sign in required',
+        description: 'Please sign in to continue to the requested page.',
+      };
+  }
+}
+
+export function resolvePostLoginDestination(
+  user: AuthUser,
+  pending: PendingProtectedRoute | null,
+  currentView: AppView,
+  currentAdmin: AdminRouteState
+): {
+  view: AppView;
+  eventSlug: string;
+  admin: AdminRouteState;
+  unauthorizedMessage: string | null;
+} {
+  if (pending) {
+    if (pending.view === 'profile' || pending.view === 'bookings') {
+      return {
+        view: pending.view,
+        eventSlug: '',
+        admin: DEFAULT_ADMIN_ROUTE,
+        unauthorizedMessage: null,
+      };
+    }
+
+    if (pending.view === 'checkin') {
+      if (user.is_checkin_staff) {
+        return {
+          view: 'checkin',
+          eventSlug: pending.eventSlug,
+          admin: DEFAULT_ADMIN_ROUTE,
+          unauthorizedMessage: null,
+        };
+      }
+      return {
+        view: 'events',
+        eventSlug: '',
+        admin: DEFAULT_ADMIN_ROUTE,
+        unauthorizedMessage:
+          'Your account does not have permission to access the Check-In Scanner.',
+      };
+    }
+
+    if (pending.view === 'admin') {
+      if (user.is_operations_staff) {
+        const targetTab = isAdminTabAllowed(pending.admin.adminTab, user)
+          ? pending.admin.adminTab
+          : getDefaultAdminTab(user);
+        return {
+          view: 'admin',
+          eventSlug: '',
+          admin: {
+            ...DEFAULT_ADMIN_ROUTE,
+            ...pending.admin,
+            adminTab: targetTab,
+          },
+          unauthorizedMessage: null,
+        };
+      }
+      return {
+        view: 'events',
+        eventSlug: '',
+        admin: DEFAULT_ADMIN_ROUTE,
+        unauthorizedMessage:
+          'Your account does not have permission to access the Admin Dashboard.',
+      };
+    }
+  }
+
+  if (user.is_operations_staff) {
+    const targetTab =
+      currentView === 'admin' && isAdminTabAllowed(currentAdmin.adminTab, user)
+        ? currentAdmin.adminTab
+        : getDefaultAdminTab(user);
+    return {
+      view: 'admin',
+      eventSlug: '',
+      admin: { ...DEFAULT_ADMIN_ROUTE, ...currentAdmin, adminTab: targetTab },
+      unauthorizedMessage: null,
+    };
+  }
+
+  if (user.role === 'VOLUNTEER' && user.is_checkin_staff) {
+    return {
+      view: 'checkin',
+      eventSlug: '',
+      admin: DEFAULT_ADMIN_ROUTE,
+      unauthorizedMessage: null,
+    };
+  }
+
+  if (currentView === 'dossier') {
+    return {
+      view: 'dossier',
+      eventSlug: '',
+      admin: DEFAULT_ADMIN_ROUTE,
+      unauthorizedMessage: null,
+    };
+  }
+
+  return {
+    view: 'bookings',
+    eventSlug: '',
+    admin: DEFAULT_ADMIN_ROUTE,
+    unauthorizedMessage: null,
+  };
+}
+
+export type PrimaryNavKey = 'events' | 'schedule' | 'index' | 'signin' | 'bookings' | 'checkin' | 'admin' | 'profile';
+
+export interface PrimaryNavItem {
+  key: PrimaryNavKey;
+  label: string;
+  active: boolean;
+  accent?: boolean;
+  initials?: string;
+}
+
+function deriveUserShortLabel(user: AuthUser): { label: string; initials: string } {
+  const full = (user.full_name || '').trim();
+  if (full) {
+    const parts = full.split(/\s+/).filter(Boolean);
+    const first = parts[0].slice(0, 12);
+    const initials = parts.length >= 2
+      ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+      : parts[0].slice(0, 2).toUpperCase();
+    return { label: first, initials };
+  }
+  const emailPrefix = (user.email || '').split('@')[0] || 'Profile';
+  return {
+    label: 'Profile',
+    initials: emailPrefix.slice(0, 2).toUpperCase() || 'PR',
+  };
+}
+
+/**
+ * Single source of truth for the shared primary navigation destinations
+ * rendered by Navbar (desktop editorial top bar + mobile bottom bar).
+ */
+export function getPrimaryNavItems(
+  currentUser: AuthUser | null,
+  activeView: AppView,
+  isIndexOpen = false
+): PrimaryNavItem[] {
+  const items: PrimaryNavItem[] = [
+    {
+      key: 'events',
+      label: 'Events',
+      active: activeView === 'events' || activeView === 'dossier',
+    },
+    {
+      key: 'schedule',
+      label: 'Schedule',
+      active: activeView === 'schedule',
+    },
+    {
+      key: 'index',
+      label: 'Index',
+      active: isIndexOpen,
+    },
+  ];
+
+  if (!currentUser) {
+    items.push({ key: 'signin', label: 'Sign In', active: false });
+    return items;
+  }
+
+  items.push({
+    key: 'bookings',
+    label: 'Bookings',
+    active: activeView === 'bookings',
+  });
+
+  if (currentUser.is_checkin_staff) {
+    items.push({
+      key: 'checkin',
+      label: 'Check-In',
+      active: activeView === 'checkin',
+      accent: true,
+    });
+  }
+
+  if (currentUser.is_operations_staff) {
+    const adminLabel =
+      currentUser.is_superuser || currentUser.is_staff || currentUser.is_super_or_tech_admin
+        ? 'Admin'
+        : currentUser.role === 'FINANCE_ADMIN'
+          ? 'Finance'
+          : currentUser.role === 'EVENT_COORDINATOR'
+            ? 'Coordinator'
+            : 'Admin';
+    items.push({
+      key: 'admin',
+      label: adminLabel,
+      active: activeView === 'admin',
+      accent: true,
+    });
+  }
+
+  const profileMeta = deriveUserShortLabel(currentUser);
+  items.push({
+    key: 'profile',
+    label: profileMeta.label,
+    initials: profileMeta.initials,
+    active: activeView === 'profile',
+  });
+
+  return items;
+}
 const VALID_ADMIN_TABS = new Set<AdminTab>(['overview', 'events', 'bookings', 'finance', 'outbox', 'roles']);
 const VALID_OPS_TABS = new Set<AdminOpsSubTab>(['authorized', 'attempts', 'financial', 'webhooks', 'runs']);
 
@@ -78,8 +335,11 @@ export function isAdminTabAllowed(tab: AdminTab, user: AuthUser | null): boolean
 
 export function parseAppRouteFromSearch(search: string): ParsedAppRoute {
   const params = new URLSearchParams(search || '');
-  const rawView = (params.get('view') || '').trim().toLowerCase() as AppView;
-  const view: AppView = VALID_VIEWS.has(rawView) ? rawView : 'events';
+  const rawViewParam = (params.get('view') || '').trim().toLowerCase();
+  const isUnknownView = Boolean(rawViewParam) && !VALID_VIEWS.has(rawViewParam as AppView);
+  const view: AppView = VALID_VIEWS.has(rawViewParam as AppView)
+    ? (rawViewParam as AppView)
+    : 'events';
 
   const rawTab = (params.get('adminTab') || '').trim().toLowerCase() as AdminTab;
   const adminTab: AdminTab = VALID_ADMIN_TABS.has(rawTab) ? rawTab : 'overview';
@@ -97,6 +357,7 @@ export function parseAppRouteFromSearch(search: string): ParsedAppRoute {
   return {
     view,
     eventSlug,
+    isUnknownView,
     admin: {
       adminTab,
       eventSlug,

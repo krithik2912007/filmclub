@@ -8,9 +8,13 @@ import {
   getAlertRefDestination,
   getDefaultAdminTab,
   getOverviewEndpointPlan,
+  getPrimaryNavItems,
+  getProtectedRouteAccessMessage,
   isAdminTabAllowed,
+  isProtectedView,
   mergeOverviewHealthData,
   parseAppRouteFromSearch,
+  resolvePostLoginDestination,
 } from '../src/features/admin/adminNavigation.ts';
 
 function makeUser(overrides = {}) {
@@ -360,4 +364,216 @@ test('mergeOverviewHealthData preserves advisory_warnings and deduplicates alert
   assert.equal(opsOnly.infraHealth?.status, 'ok');
   assert.equal(opsOnly.alerts.length, 1);
   assert.deepEqual(opsOnly.advisoryWarnings, []);
+});
+
+test('isProtectedView distinguishes protected and public routes accurately', () => {
+  assert.equal(isProtectedView('admin'), true);
+  assert.equal(isProtectedView('bookings'), true);
+  assert.equal(isProtectedView('checkin'), true);
+  assert.equal(isProtectedView('profile'), true);
+  assert.equal(isProtectedView('events'), false);
+  assert.equal(isProtectedView('schedule'), false);
+  assert.equal(isProtectedView('dossier'), false);
+});
+
+test('profile route round-trips cleanly via query parameters', () => {
+  const parsed = parseAppRouteFromSearch('?view=profile');
+  assert.equal(parsed.isUnknownView, false);
+  assert.equal(parsed.view, 'profile');
+  assert.equal(buildSearchStringFromRoute('', parsed), '?view=profile');
+});
+
+test('getProtectedRouteAccessMessage returns friendly sign-in copy for every protected view', () => {
+  for (const view of ['profile', 'bookings', 'checkin', 'admin']) {
+    const msg = getProtectedRouteAccessMessage(view);
+    assert.ok(msg.title.length > 0);
+    assert.ok(msg.description.length > 0);
+  }
+});
+
+test('resolvePostLoginDestination returns to permitted pending route and blocks unauthorized roles', () => {
+  const participant = makeUser({ role: 'PARTICIPANT' });
+  const volunteer = makeUser({ role: 'VOLUNTEER', is_checkin_staff: true });
+  const coord = makeUser({
+    role: 'EVENT_COORDINATOR',
+    is_event_admin: true,
+    is_operations_staff: true,
+    is_checkin_staff: true,
+  });
+
+  // Participant -> pending profile / bookings permitted
+  const toProfile = resolvePostLoginDestination(
+    participant,
+    { view: 'profile', eventSlug: '', admin: DEFAULT_ADMIN_ROUTE },
+    'profile',
+    DEFAULT_ADMIN_ROUTE
+  );
+  assert.equal(toProfile.view, 'profile');
+  assert.equal(toProfile.unauthorizedMessage, null);
+
+  const toBookings = resolvePostLoginDestination(
+    participant,
+    { view: 'bookings', eventSlug: '', admin: DEFAULT_ADMIN_ROUTE },
+    'bookings',
+    DEFAULT_ADMIN_ROUTE
+  );
+  assert.equal(toBookings.view, 'bookings');
+  assert.equal(toBookings.unauthorizedMessage, null);
+
+  // Participant -> pending admin / checkin denied
+  const deniedAdmin = resolvePostLoginDestination(
+    participant,
+    { view: 'admin', eventSlug: '', admin: { ...DEFAULT_ADMIN_ROUTE, adminTab: 'roles' } },
+    'admin',
+    DEFAULT_ADMIN_ROUTE
+  );
+  assert.equal(deniedAdmin.view, 'events');
+  assert.match(deniedAdmin.unauthorizedMessage || '', /permission/i);
+
+  const deniedCheckin = resolvePostLoginDestination(
+    participant,
+    { view: 'checkin', eventSlug: 'marquee', admin: DEFAULT_ADMIN_ROUTE },
+    'checkin',
+    DEFAULT_ADMIN_ROUTE
+  );
+  assert.equal(deniedCheckin.view, 'events');
+  assert.match(deniedCheckin.unauthorizedMessage || '', /permission/i);
+
+  // Volunteer -> pending checkin permitted with eventSlug preserved
+  const toCheckin = resolvePostLoginDestination(
+    volunteer,
+    { view: 'checkin', eventSlug: 'marquee', admin: DEFAULT_ADMIN_ROUTE },
+    'checkin',
+    DEFAULT_ADMIN_ROUTE
+  );
+  assert.equal(toCheckin.view, 'checkin');
+  assert.equal(toCheckin.eventSlug, 'marquee');
+  assert.equal(toCheckin.unauthorizedMessage, null);
+
+  // Coordinator -> pending admin disallowed tab normalizes to default allowed tab
+  const toAdmin = resolvePostLoginDestination(
+    coord,
+    { view: 'admin', eventSlug: '', admin: { ...DEFAULT_ADMIN_ROUTE, adminTab: 'roles' } },
+    'admin',
+    DEFAULT_ADMIN_ROUTE
+  );
+  assert.equal(toAdmin.view, 'admin');
+  assert.equal(toAdmin.admin.adminTab, 'overview');
+  assert.equal(toAdmin.unauthorizedMessage, null);
+});
+
+test('unknown view parameters flag isUnknownView and normalize cleanly without losing unrelated params', () => {
+  const unknown = parseAppRouteFromSearch('?view=does-not-exist&prologue=skip&reset_token=abc');
+  assert.equal(unknown.isUnknownView, true);
+  assert.equal(unknown.view, 'events');
+
+  const cleaned = buildSearchStringFromRoute('?view=does-not-exist&prologue=skip&reset_token=abc', {
+    view: 'events',
+    eventSlug: '',
+    admin: DEFAULT_ADMIN_ROUTE,
+  });
+  assert.equal(cleaned, '?prologue=skip&reset_token=abc');
+
+  const validDossier = parseAppRouteFromSearch('?view=dossier&event=living-canvas');
+  assert.equal(validDossier.isUnknownView, false);
+  assert.equal(validDossier.view, 'dossier');
+  assert.equal(validDossier.eventSlug, 'living-canvas');
+  assert.equal(buildSearchStringFromRoute('', validDossier), '?view=dossier&event=living-canvas');
+
+  const validSchedule = parseAppRouteFromSearch('?view=schedule');
+  assert.equal(validSchedule.isUnknownView, false);
+  assert.equal(validSchedule.view, 'schedule');
+  assert.equal(buildSearchStringFromRoute('', validSchedule), '?view=schedule');
+
+  const validBookings = parseAppRouteFromSearch('?view=bookings');
+  assert.equal(validBookings.isUnknownView, false);
+  assert.equal(validBookings.view, 'bookings');
+  assert.equal(buildSearchStringFromRoute('', validBookings), '?view=bookings');
+});
+
+test('getPrimaryNavItems returns exact role-gated destinations and active state', () => {
+  // Anonymous visitor
+  const anon = getPrimaryNavItems(null, 'events', false);
+  assert.deepEqual(
+    anon.map((i) => i.key),
+    ['events', 'schedule', 'index', 'signin']
+  );
+  assert.equal(anon.find((i) => i.key === 'events')?.active, true);
+
+  // Dossier keeps Events active and Index accessible
+  const dossier = getPrimaryNavItems(null, 'dossier', true);
+  assert.equal(dossier.find((i) => i.key === 'events')?.active, true);
+  assert.equal(dossier.find((i) => i.key === 'index')?.active, true);
+
+  // Participant
+  const participant = makeUser({ role: 'PARTICIPANT', full_name: 'Arun Kumar' });
+  const participantItems = getPrimaryNavItems(participant, 'bookings');
+  assert.deepEqual(
+    participantItems.map((i) => i.key),
+    ['events', 'schedule', 'index', 'bookings', 'profile']
+  );
+  assert.equal(participantItems.find((i) => i.key === 'profile')?.label, 'Arun');
+  assert.equal(participantItems.find((i) => i.key === 'profile')?.initials, 'AK');
+  assert.equal(participantItems.find((i) => i.key === 'profile')?.active, false);
+
+  // Profile active state & fallback label when full_name is empty
+  const noNameUser = makeUser({ role: 'PARTICIPANT', full_name: '', email: 'maya@rajalakshmi.edu.in' });
+  const profileItems = getPrimaryNavItems(noNameUser, 'profile');
+  assert.equal(profileItems.find((i) => i.key === 'profile')?.label, 'Profile');
+  assert.equal(profileItems.find((i) => i.key === 'profile')?.initials, 'MA');
+  assert.equal(profileItems.find((i) => i.key === 'profile')?.active, true);
+
+  // Volunteer
+  const volunteer = makeUser({ role: 'VOLUNTEER', is_checkin_staff: true });
+  assert.deepEqual(
+    getPrimaryNavItems(volunteer, 'checkin').map((i) => i.key),
+    ['events', 'schedule', 'index', 'bookings', 'checkin', 'profile']
+  );
+
+  // Finance Admin
+  const finance = makeUser({
+    role: 'FINANCE_ADMIN',
+    is_finance_admin: true,
+    is_operations_staff: true,
+  });
+  const finItems = getPrimaryNavItems(finance, 'admin');
+  assert.deepEqual(
+    finItems.map((i) => i.key),
+    ['events', 'schedule', 'index', 'bookings', 'admin', 'profile']
+  );
+  assert.equal(finItems.find((i) => i.key === 'admin')?.label, 'Finance');
+  assert.equal(finItems.find((i) => i.key === 'admin')?.active, true);
+
+  // Event Coordinator
+  const coord = makeUser({
+    role: 'EVENT_COORDINATOR',
+    is_event_admin: true,
+    is_operations_staff: true,
+    is_checkin_staff: true,
+  });
+  const coordItems = getPrimaryNavItems(coord, 'admin');
+  assert.deepEqual(
+    coordItems.map((i) => i.key),
+    ['events', 'schedule', 'index', 'bookings', 'checkin', 'admin', 'profile']
+  );
+  assert.equal(coordItems.find((i) => i.key === 'admin')?.label, 'Coordinator');
+
+  // Super Admin
+  const superAdmin = makeUser({
+    role: 'SUPER_ADMIN',
+    is_staff: true,
+    is_superuser: true,
+    is_event_admin: true,
+    is_finance_admin: true,
+    is_super_or_tech_admin: true,
+    is_operations_staff: true,
+    is_checkin_staff: true,
+  });
+  const superItems = getPrimaryNavItems(superAdmin, 'admin');
+  assert.deepEqual(
+    superItems.map((i) => i.key),
+    ['events', 'schedule', 'index', 'bookings', 'checkin', 'admin', 'profile']
+  );
+  assert.equal(superItems.find((i) => i.key === 'admin')?.label, 'Admin');
+  assert.equal(superItems.find((i) => i.key === 'admin')?.active, true);
 });

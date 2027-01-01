@@ -30,6 +30,7 @@ interface ScannerViewProps {
   currentUser: AuthUser;
   events: FestivalEvent[];
   initialEventSlug?: string;
+  onOpenProfile?: () => void;
   onBackToAdmin?: () => void;
   onLogout: () => void;
   onClose: () => void;
@@ -39,6 +40,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   currentUser,
   events,
   initialEventSlug = '',
+  onOpenProfile,
   onBackToAdmin,
   onLogout,
   onClose,
@@ -277,7 +279,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           <div>
             <p className="font-eyebrow text-[#891A20]">
               {isCoordinatorOnly ? 'COORDINATOR CHECK-IN TERMINAL' : 'GATE CHECK-IN TERMINAL'} ·{' '}
-              {currentUser.email}
+              {onOpenProfile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopCamera();
+                    onOpenProfile();
+                  }}
+                  className="underline decoration-[#891A20]/40 hover:decoration-[#891A20] cursor-pointer"
+                  title="Open Profile"
+                >
+                  {currentUser.full_name || currentUser.email}
+                </button>
+              ) : (
+                currentUser.email
+              )}
             </p>
             <h2 className="font-serif-display text-[34px] sm:text-[44px] uppercase leading-none">
               {isCoordinatorOnly ? 'ASSIGNED EVENT SCANNER' : 'VOLUNTEER QR SCANNER'}

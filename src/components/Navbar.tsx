@@ -2,17 +2,18 @@ import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import type { AuthUser, FestivalEvent } from '../types/api';
+import { getPrimaryNavItems } from '../features/admin/adminNavigation';
 
 interface NavbarProps {
   events: FestivalEvent[];
   activeIndex: number;
-  activeView: 'events' | 'schedule' | 'dossier' | 'admin' | 'bookings' | 'checkin';
+  activeView: 'events' | 'schedule' | 'dossier' | 'admin' | 'bookings' | 'checkin' | 'profile';
   currentUser: AuthUser | null;
   statusLabel: string | null;
   isIndexOpen: boolean;
   onToggleIndex: () => void;
   onCloseIndex: () => void;
-  onSelectView: (view: 'events' | 'schedule' | 'admin' | 'bookings' | 'checkin') => void;
+  onSelectView: (view: 'events' | 'schedule' | 'admin' | 'bookings' | 'checkin' | 'profile') => void;
   onOpenAuth: () => void;
   onSelectEvent: (index: number) => void;
   onReplayPrologue?: () => void;
@@ -65,7 +66,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     activeView === 'dossier' ||
     activeView === 'admin' ||
     activeView === 'bookings' ||
-    activeView === 'checkin';
+    activeView === 'checkin' ||
+    activeView === 'profile';
+
+  const navItems = getPrimaryNavItems(currentUser, activeView, isIndexOpen);
 
   return (
     <>
@@ -84,7 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       <header
         ref={navRef}
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 md:bottom-auto md:top-0 md:left-0 md:right-0 md:translate-x-0 z-50 flex flex-col items-center pointer-events-none"
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 md:bottom-auto md:top-0 md:left-0 md:right-0 md:translate-x-0 z-50 flex flex-col items-center pointer-events-none"
       >
         <div
           className={`pointer-events-auto relative flex flex-col items-center max-w-[94vw] md:max-w-none transition-colors duration-300 ${
@@ -123,173 +127,91 @@ export const Navbar: React.FC<NavbarProps> = ({
               </motion.span>
             ) : (
               <div className="flex items-center gap-2 sm:gap-5 text-[11.5px] sm:text-[13px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectView('events');
+                {navItems.map((item) => {
+                  if (item.key === 'index') {
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={onToggleIndex}
+                        aria-expanded={isIndexOpen}
+                        disabled={events.length === 0}
+                        className={`inline-flex shrink-0 items-center gap-1 text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] text-[#111111] px-0.5 sm:px-1.5 py-0.5 cursor-pointer hover:opacity-75 transition-opacity disabled:opacity-35 ${
+                          item.active ? 'opacity-100' : 'opacity-70'
+                        }`}
+                      >
+                        <HoverLabel text="Index" />
+                        <span className="font-mono text-[11px] opacity-65">
+                          {String(events.length).padStart(2, '0')}
+                        </span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                            isIndexOpen ? 'rotate-180' : 'rotate-0'
+                          }`}
+                        />
+                      </button>
+                    );
+                  }
+
+                  const handleClick = () => {
                     onCloseIndex();
-                  }}
-                  className={`relative font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
-                    activeView === 'events'
-                      ? 'text-[#111111] opacity-100'
-                      : 'text-[#111111] opacity-55 hover:opacity-95'
-                  }`}
-                >
-                  <HoverLabel text="Events" />
-                  {activeView === 'events' && (
-                    <motion.span
-                      layoutId="nav-active-dot"
-                      className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#111111]"
-                    />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectView(activeView === 'schedule' ? 'events' : 'schedule');
-                    onCloseIndex();
-                  }}
-                  className={`relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
-                    activeView === 'schedule'
-                      ? 'text-[#111111] opacity-100'
-                      : 'text-[#111111] opacity-55 hover:opacity-95'
-                  }`}
-                >
-                  <HoverLabel text="Schedule" />
-                  {activeView === 'schedule' && (
-                    <motion.span
-                      layoutId="nav-active-dot"
-                      className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#111111]"
-                    />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onToggleIndex}
-                  aria-expanded={isIndexOpen}
-                  disabled={events.length === 0}
-                  className={`items-center gap-0.5 sm:gap-1 text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] text-[#111111] px-0.5 sm:px-1.5 py-0.5 cursor-pointer hover:opacity-75 transition-opacity disabled:opacity-35 ${
-                    isScrollView ? 'hidden md:inline-flex' : 'inline-flex'
-                  }`}
-                >
-                  <span className="relative inline-flex h-[18px] w-[32px] sm:w-[38px] overflow-hidden justify-end">
-                    <motion.span
-                      initial={false}
-                      animate={{ y: isIndexOpen ? -20 : 0 }}
-                      transition={{ duration: 0.42, ease: [0.32, 0.72, 0, 1] }}
-                      className="inline-block"
-                    >
-                      <HoverLabel text="Index" />
-                    </motion.span>
-                    <motion.span
-                      initial={false}
-                      animate={{ y: isIndexOpen ? 0 : 20 }}
-                      transition={{ duration: 0.42, ease: [0.32, 0.72, 0, 1] }}
-                      className="absolute right-0 inline-block font-mono text-[12px]"
-                    >
-                      {String(events.length).padStart(2, '0')}
-                    </motion.span>
-                  </span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform duration-300 ${
-                      isIndexOpen ? 'rotate-180' : 'rotate-0'
-                    }`}
-                  />
-                </button>
-
-                {!currentUser ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onCloseIndex();
+                    if (item.key === 'signin') {
                       onOpenAuth();
-                    }}
-                    className="relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 text-[#111111] opacity-75 hover:opacity-100 transition-opacity cursor-pointer"
-                  >
-                    <HoverLabel text="Sign In" />
-                  </button>
-                ) : (
-                  <>
+                    } else if (item.key === 'events') {
+                      onSelectView('events');
+                    } else if (item.key === 'schedule') {
+                      onSelectView(activeView === 'schedule' ? 'events' : 'schedule');
+                    } else if (item.key === 'bookings') {
+                      onSelectView(activeView === 'bookings' ? 'events' : 'bookings');
+                    } else if (item.key === 'checkin') {
+                      onSelectView(activeView === 'checkin' ? 'events' : 'checkin');
+                    } else if (item.key === 'admin') {
+                      onSelectView(activeView === 'admin' ? 'events' : 'admin');
+                    } else if (item.key === 'profile') {
+                      onSelectView(activeView === 'profile' ? 'events' : 'profile');
+                    }
+                  };
+
+                  const activeColor = item.accent ? 'text-[#891A20]' : 'text-[#111111]';
+                  const dotColor = item.accent ? 'bg-[#891A20]' : 'bg-[#111111]';
+
+                  return (
                     <button
+                      key={item.key}
                       type="button"
-                      onClick={() => {
-                        onSelectView(activeView === 'bookings' ? 'events' : 'bookings');
-                        onCloseIndex();
-                      }}
-                      className={`relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
-                        activeView === 'bookings'
-                          ? 'text-[#111111] opacity-100'
-                          : 'text-[#111111] opacity-55 hover:opacity-95'
+                      onClick={handleClick}
+                      aria-current={item.active ? 'page' : undefined}
+                      title={item.key === 'profile' ? 'View Profile' : undefined}
+                      className={`relative shrink-0 text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
+                        item.key === 'signin'
+                          ? 'text-[#111111] opacity-75 hover:opacity-100'
+                          : item.active
+                            ? `${activeColor} opacity-100`
+                            : 'text-[#111111] opacity-55 hover:opacity-95'
                       }`}
                     >
-                      <HoverLabel text="Bookings" />
-                      {activeView === 'bookings' && (
+                      {item.key === 'profile' ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#111111]/40 bg-[#111111] font-mono text-[9px] text-[#F3F2EE]"
+                          >
+                            {item.initials || 'PR'}
+                          </span>
+                          <HoverLabel text={item.label} />
+                        </span>
+                      ) : (
+                        <HoverLabel text={item.label} />
+                      )}
+                      {item.active && (
                         <motion.span
                           layoutId="nav-active-dot"
-                          className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#111111]"
+                          className={`absolute left-1/2 -bottom-[2px] md:-bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full ${dotColor}`}
                         />
                       )}
                     </button>
-
-                    {currentUser.is_checkin_staff && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectView(activeView === 'checkin' ? 'events' : 'checkin');
-                          onCloseIndex();
-                        }}
-                        className={`relative text-[11.5px] sm:text-[13px] font-medium tracking-[-0.02em] px-0.5 sm:px-1 py-0.5 transition-opacity cursor-pointer ${
-                          activeView === 'checkin'
-                            ? 'text-[#891A20] opacity-100'
-                            : 'text-[#111111] opacity-55 hover:opacity-95'
-                        }`}
-                      >
-                        <HoverLabel text="Check-In" />
-                        {activeView === 'checkin' && (
-                          <motion.span
-                            layoutId="nav-active-dot"
-                            className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#891A20]"
-                          />
-                        )}
-                      </button>
-                    )}
-
-                    {currentUser.is_operations_staff && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectView(activeView === 'admin' ? 'events' : 'admin');
-                          onCloseIndex();
-                        }}
-                        className={`relative text-[13px] font-medium tracking-[-0.02em] px-1 py-0.5 transition-opacity cursor-pointer ${
-                          activeView === 'admin'
-                            ? 'text-[#891A20] opacity-100'
-                            : 'text-[#111111] opacity-55 hover:opacity-95'
-                        }`}
-                      >
-                        <HoverLabel
-                          text={
-                            currentUser.is_superuser || currentUser.is_staff || currentUser.is_super_or_tech_admin
-                              ? 'Admin'
-                              : currentUser.role === 'FINANCE_ADMIN'
-                                ? 'Finance'
-                                : currentUser.role === 'EVENT_COORDINATOR'
-                                  ? 'Coordinator'
-                                  : 'Admin'
-                          }
-                        />
-                        {activeView === 'admin' && (
-                          <motion.span
-                            layoutId="nav-active-dot"
-                            className="absolute left-1/2 -bottom-1 h-[3.5px] w-[3.5px] -translate-x-1/2 rounded-full bg-[#891A20]"
-                          />
-                        )}
-                      </button>
-                    )}
-                  </>
-                )}
+                  );
+                })}
               </div>
             )}
           </nav>
@@ -301,16 +223,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.56, ease: [0.32, 0.72, 0, 1] }}
-                className="w-[310px] sm:w-[410px] overflow-hidden bg-white border-t border-[#111111]/15 order-first md:order-last"
+                className="flex flex-col w-[310px] sm:w-[410px] max-h-[calc(100dvh-5.5rem)] [@media(orientation:landscape)_and_(max-height:560px)]:max-h-[calc(100dvh-3.25rem)] overflow-hidden bg-white border-t border-[#111111]/15 order-first md:order-last"
               >
-                <div className="px-3 py-2.5 flex items-center justify-between border-b border-[#111111]/15">
-                  <span className="font-eyebrow text-[#111111]/60">
+                <div className="shrink-0 px-3.5 py-2.5 flex items-center justify-between gap-4 border-b border-[#111111]/15">
+                  <span className="font-eyebrow text-[9px] sm:text-[10px] tracking-[0.12em] text-[#111111]/60 whitespace-nowrap">
                     FILM FEST 2027 · DISC INDEX
                   </span>
-                  <span className="font-eyebrow text-[#111111]/60">MODE · FEE</span>
+                  <span className="font-eyebrow text-[9px] sm:text-[10px] tracking-[0.12em] text-[#111111]/60 shrink-0 whitespace-nowrap">
+                    MODE · FEE
+                  </span>
                 </div>
 
-                <ul className="divide-y divide-[#111111]/12 py-1 max-h-[300px] overflow-y-auto swiss-scroll">
+                <ul className="flex-1 min-h-0 divide-y divide-[#111111]/12 py-1 max-h-[300px] overflow-y-auto swiss-scroll">
                   {events.map((item, idx) => {
                     const isCurrent = idx === activeIndex;
                     return (
@@ -357,7 +281,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   })}
                 </ul>
                 {onReplayPrologue && (
-                  <div className="border-t border-[#111111]/12 px-4 py-2 flex items-center justify-between bg-[#ECEAE4]/60">
+                  <div className="shrink-0 border-t border-[#111111]/12 px-4 py-2 flex items-center justify-between bg-[#ECEAE4]/60">
                     <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#6E6D68]">
                       OPENING ARCHIVE
                     </span>

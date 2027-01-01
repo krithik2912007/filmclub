@@ -33,6 +33,7 @@ const YEAR_OPTIONS = ['I Year', 'II Year', 'III Year', 'IV Year'] as const;
 
 interface MyBookingsViewProps {
   currentUser: AuthUser;
+  onOpenProfile?: () => void;
   onLogout: () => void;
   onGoToEvents: () => void;
   onClose: () => void;
@@ -40,6 +41,7 @@ interface MyBookingsViewProps {
 
 export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   currentUser,
+  onOpenProfile,
   onLogout,
   onGoToEvents,
   onClose,
@@ -212,7 +214,19 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#111111] pb-4">
           <div>
             <p className="font-eyebrow text-[#891A20]">
-              PARTICIPANT DASHBOARD · {currentUser.email}
+              PARTICIPANT DASHBOARD ·{' '}
+              {onOpenProfile ? (
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="underline decoration-[#891A20]/40 hover:decoration-[#891A20] cursor-pointer"
+                  title="Open Profile"
+                >
+                  {currentUser.full_name || currentUser.email}
+                </button>
+              ) : (
+                currentUser.email
+              )}
             </p>
             <h2 className="font-serif-display text-[34px] sm:text-[44px] uppercase leading-none">
               MY BOOKINGS & PASSES
