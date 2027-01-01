@@ -66,7 +66,7 @@ export interface FestivalEvent {
   edition: string;
   format_label: string;
   tagline: string;
-  description: string;
+  description?: string;
   registration_mode: RegistrationMode;
   fee_paise: number;
   fee_rupees: number;
@@ -101,10 +101,10 @@ export interface FestivalEvent {
   assigned_coordinator_ids?: number[];
   assigned_coordinator_details?: EventCoordinatorSummary[];
   content_sections?: EventContentSection[];
-  eligibility: string;
-  rules: string[];
-  judging_criteria: JudgingCriterion[];
-  pull_quotes: PullQuote[];
+  eligibility?: string;
+  rules?: string[];
+  judging_criteria?: JudgingCriterion[];
+  pull_quotes?: PullQuote[];
   prize_pool: string;
   display_order: number;
   disc_image_resolved: string | null;

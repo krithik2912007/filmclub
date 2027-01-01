@@ -165,7 +165,7 @@ def get_event_occupancy_snapshot(event: Event, now=None) -> dict[str, int | None
     }
 
 
-def annotate_event_occupancy(queryset, now=None):
+def annotate_event_occupancy(queryset, now=None, *, include_pending: bool = True):
     """Annotate Event queryset with active bookings/participants counts without N+1 queries."""
     ref_now = now or timezone.now()
     unresolved_exists = _unresolved_payment_exists_subquery('pk')
@@ -174,22 +174,10 @@ def annotate_event_occupancy(queryset, now=None):
         | Q(status=Booking.Status.PENDING_PAYMENT, reservation_expires_at__gt=ref_now)
         | (Q(status__in=[Booking.Status.PENDING_PAYMENT, Booking.Status.PAYMENT_FAILED]) & unresolved_exists)
     )
-    pending_filter = (
-        Q(status=Booking.Status.PAYMENT_UNCERTAIN)
-        | Q(status=Booking.Status.PENDING_PAYMENT, reservation_expires_at__gt=ref_now)
-        | (Q(status__in=[Booking.Status.PENDING_PAYMENT, Booking.Status.PAYMENT_FAILED]) & unresolved_exists)
-    )
 
     booking_cnt_sq = (
         Booking.objects.filter(event_id=OuterRef('pk'))
         .filter(active_filter)
-        .values('event_id')
-        .annotate(c=Count('id'))
-        .values('c')[:1]
-    )
-    pending_booking_cnt_sq = (
-        Booking.objects.filter(event_id=OuterRef('pk'))
-        .filter(pending_filter)
         .values('event_id')
         .annotate(c=Count('id'))
         .values('c')[:1]
@@ -209,27 +197,47 @@ def annotate_event_occupancy(queryset, now=None):
         .annotate(total_p=Sum('p_units'))
         .values('total_p')[:1]
     )
-    per_booking_pending_units = (
-        Booking.objects.filter(event_id=OuterRef('pk'))
-        .filter(pending_filter)
-        .annotate(
-            p_units=Case(
-                When(booking_type=Event.RegistrationMode.INDIVIDUAL, then=Value(1)),
-                default=Greatest(Value(1), _member_count_subquery()),
-                output_field=IntegerField(),
-            )
-        )
-        .values('event_id')
-        .annotate(total_p=Sum('p_units'))
-        .values('total_p')[:1]
-    )
 
-    return queryset.annotate(
-        annotated_occupied_bookings=Coalesce(Subquery(booking_cnt_sq, output_field=IntegerField()), Value(0)),
-        annotated_occupied_participants=Coalesce(Subquery(per_booking_units, output_field=IntegerField()), Value(0)),
-        annotated_pending_bookings=Coalesce(Subquery(pending_booking_cnt_sq, output_field=IntegerField()), Value(0)),
-        annotated_pending_participants=Coalesce(Subquery(per_booking_pending_units, output_field=IntegerField()), Value(0)),
-    )
+    annotations = {
+        'annotated_occupied_bookings': Coalesce(Subquery(booking_cnt_sq, output_field=IntegerField()), Value(0)),
+        'annotated_occupied_participants': Coalesce(Subquery(per_booking_units, output_field=IntegerField()), Value(0)),
+    }
+
+    if include_pending:
+        pending_filter = (
+            Q(status=Booking.Status.PAYMENT_UNCERTAIN)
+            | Q(status=Booking.Status.PENDING_PAYMENT, reservation_expires_at__gt=ref_now)
+            | (Q(status__in=[Booking.Status.PENDING_PAYMENT, Booking.Status.PAYMENT_FAILED]) & unresolved_exists)
+        )
+        pending_booking_cnt_sq = (
+            Booking.objects.filter(event_id=OuterRef('pk'))
+            .filter(pending_filter)
+            .values('event_id')
+            .annotate(c=Count('id'))
+            .values('c')[:1]
+        )
+        per_booking_pending_units = (
+            Booking.objects.filter(event_id=OuterRef('pk'))
+            .filter(pending_filter)
+            .annotate(
+                p_units=Case(
+                    When(booking_type=Event.RegistrationMode.INDIVIDUAL, then=Value(1)),
+                    default=Greatest(Value(1), _member_count_subquery()),
+                    output_field=IntegerField(),
+                )
+            )
+            .values('event_id')
+            .annotate(total_p=Sum('p_units'))
+            .values('total_p')[:1]
+        )
+        annotations['annotated_pending_bookings'] = Coalesce(
+            Subquery(pending_booking_cnt_sq, output_field=IntegerField()), Value(0)
+        )
+        annotations['annotated_pending_participants'] = Coalesce(
+            Subquery(per_booking_pending_units, output_field=IntegerField()), Value(0)
+        )
+
+    return queryset.annotate(**annotations)
 
 
 def normalize_phone(raw: str) -> str:

@@ -260,6 +260,23 @@ class EventPublicSerializer(serializers.ModelSerializer):
         return _get_event_occupancy(obj, self.context)['remaining_capacity']
 
 
+DOSSIER_DETAIL_ONLY_FIELDS = frozenset({
+    'description',
+    'content_sections',
+    'eligibility',
+    'rules',
+    'judging_criteria',
+    'pull_quotes',
+})
+
+
+class EventPublicListSerializer(EventPublicSerializer):
+    """Lightweight public event catalogue serializer omitting full dossier-only fields."""
+
+    class Meta(EventPublicSerializer.Meta):
+        fields = [f for f in EventPublicSerializer.Meta.fields if f not in DOSSIER_DETAIL_ONLY_FIELDS]
+
+
 class EventAdminSerializer(EventPublicSerializer):
     fee_rupees = serializers.IntegerField(required=False, min_value=0)
     coordinators = JsonFormField(required=False, default=list)

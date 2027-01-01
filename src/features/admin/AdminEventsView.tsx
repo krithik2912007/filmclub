@@ -295,7 +295,7 @@ function eventToDraft(ev: FestivalEvent): EventDraft {
     category: ev.category,
     format_label: ev.format_label,
     tagline: ev.tagline,
-    description: ev.description,
+    description: ev.description ?? '',
     registration_mode: ev.registration_mode,
     fee_rupees: String(ev.fee_rupees),
     capacity: ev.capacity !== null ? String(ev.capacity) : '',
@@ -320,7 +320,7 @@ function eventToDraft(ev: FestivalEvent): EventDraft {
     coordinatorsText: (ev.coordinators || []).join(', '),
     assigned_coordinator_ids: ev.assigned_coordinator_ids || [],
     content_sections: buildInitialSections(ev),
-    eligibility: ev.eligibility,
+    eligibility: ev.eligibility ?? '',
     prize_pool: ev.prize_pool,
     rules: ev.rules && ev.rules.length > 0 ? ev.rules : [''],
     judging_criteria:

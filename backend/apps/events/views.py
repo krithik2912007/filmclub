@@ -13,7 +13,12 @@ from common.permissions import IsEventAdmin, IsSuperOrTechAdmin, is_coordinator_
 from common.throttling import ResilientScopedRateThrottle
 
 from .models import Event, FestivalSiteSettings
-from .serializers import EventAdminSerializer, EventPublicSerializer, FestivalSiteSettingsSerializer
+from .serializers import (
+    EventAdminSerializer,
+    EventPublicListSerializer,
+    EventPublicSerializer,
+    FestivalSiteSettingsSerializer,
+)
 
 User = get_user_model()
 PUBLIC_BROWSER_CACHE_CONTROL = 'private, max-age=15, stale-while-revalidate=30'
@@ -23,13 +28,14 @@ class PublicEventListView(generics.ListAPIView):
     """Public catalogue of published events ordered for the Blu-ray carousel."""
 
     permission_classes = [AllowAny]
-    serializer_class = EventPublicSerializer
+    serializer_class = EventPublicListSerializer
     pagination_class = None
 
     def get_queryset(self):
         return (
             annotate_event_occupancy(
-                Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators')
+                Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators'),
+                include_pending=False,
             )
             .order_by('display_order', 'id')
         )
@@ -50,7 +56,8 @@ class PublicEventDetailView(generics.RetrieveAPIView):
 
     def get_queryset(self):
         return annotate_event_occupancy(
-            Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators')
+            Event.objects.filter(is_published=True).prefetch_related('assigned_coordinators'),
+            include_pending=False,
         )
 
     def finalize_response(self, request, response, *args, **kwargs):
@@ -73,7 +80,8 @@ class PublicScheduleView(APIView):
                     is_schedule_published=True,
                 )
                 .exclude(day=Event.FestivalDay.UNSCHEDULED)
-                .prefetch_related('assigned_coordinators')
+                .prefetch_related('assigned_coordinators'),
+                include_pending=False,
             )
             .order_by('day', 'start_at', 'display_order')
         )
@@ -84,15 +92,16 @@ class PublicScheduleView(APIView):
                     is_published=True,
                     is_schedule_published=False,
                 )
-                .prefetch_related('assigned_coordinators')
+                .prefetch_related('assigned_coordinators'),
+                include_pending=False,
             )
             .order_by('display_order', 'id')
         )
 
         serializer_ctx = {'request': request}
         response = Response({
-            'scheduled': EventPublicSerializer(published_slots, many=True, context=serializer_ctx).data,
-            'pending_confirmation': EventPublicSerializer(pending_events, many=True, context=serializer_ctx).data,
+            'scheduled': EventPublicListSerializer(published_slots, many=True, context=serializer_ctx).data,
+            'pending_confirmation': EventPublicListSerializer(pending_events, many=True, context=serializer_ctx).data,
         })
         response['Cache-Control'] = PUBLIC_BROWSER_CACHE_CONTROL
         return response

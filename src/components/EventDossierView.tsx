@@ -15,7 +15,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { AuthUser, BookingMemberInput, BookingRecord, FestivalEvent } from '../types/api';
-import { createBooking, fetchMyBookings, resumeBooking, syncBookingPayment, updateBooking } from '../lib/api-client';
+import {
+  createBooking,
+  fetchMyBookings,
+  fetchPublicEventDetail,
+  resumeBooking,
+  syncBookingPayment,
+  updateBooking,
+} from '../lib/api-client';
 import { payForBooking } from '../lib/razorpay';
 import {
   deriveBookingRecoveryState,
@@ -98,6 +105,57 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
   const [tornPathD, setTornPathD] = useState<string>('M 0,46 L 1440,46 L 1440,0 L 0,0 Z');
   const [spotX, setSpotX] = useState(0.5);
   const [nextHovered, setNextHovered] = useState(false);
+  const hasInlineDossier =
+    event.description !== undefined ||
+    event.content_sections !== undefined ||
+    event.rules !== undefined;
+  const [detailEvent, setDetailEvent] = useState<FestivalEvent>(event);
+  const [detailLoading, setDetailLoading] = useState<boolean>(!hasInlineDossier);
+  const [detailError, setDetailError] = useState<string>('');
+  const [detailRetryTick, setDetailRetryTick] = useState<number>(0);
+
+  useEffect(() => {
+    const inlineAvailable =
+      event.description !== undefined ||
+      event.content_sections !== undefined ||
+      event.rules !== undefined;
+    setDetailEvent(event);
+    if (inlineAvailable) {
+      setDetailLoading(false);
+      setDetailError('');
+      return;
+    }
+
+    let cancelled = false;
+    setDetailLoading(true);
+    setDetailError('');
+    fetchPublicEventDetail(event.slug)
+      .then((full) => {
+        if (!cancelled) {
+          setDetailEvent(full);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDetailError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load full event dossier details.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDetailLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [event, detailRetryTick]);
+
+  const dossierEvent = detailEvent.slug === event.slug ? detailEvent : event;
 
   const [spoolRender, setSpoolRender] = useState<{
     charge: number;
@@ -950,9 +1008,29 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
 
       {/* 3. OVERVIEW, RULES & DYNAMIC STRUCTURED CONTENT */}
       <section ref={rulesSectionRef} className="mx-auto max-w-5xl px-4 sm:px-8 py-10 sm:py-14">
-        {event.content_sections && event.content_sections.length > 0 ? (
+        {detailLoading ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="border-y border-[#111111]/25 py-10 text-center font-mono text-[11px] uppercase tracking-[0.14em] text-[#111111]/60"
+          >
+            Loading event dossier details...
+          </div>
+        ) : detailError ? (
+          <div className="border border-[#891A20]/45 bg-[#891A20]/5 p-5 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#891A20]">
+            <span>{detailError}</span>
+            <button
+              type="button"
+              onClick={() => setDetailRetryTick((t) => t + 1)}
+              className="inline-flex items-center gap-1.5 border border-[#891A20] px-3 py-1 font-mono text-[10.5px] uppercase tracking-wider hover:bg-[#891A20] hover:text-white cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : dossierEvent.content_sections && dossierEvent.content_sections.length > 0 ? (
           <div className="divide-y divide-[#111111]/20 border-y border-[#111111]/25">
-            {event.content_sections.map((section, idx) => {
+            {dossierEvent.content_sections.map((section, idx) => {
               const sectionCards = section.cards ?? [];
               const sectionCriteria = section.criteria ?? [];
               return (
@@ -1039,21 +1117,21 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
               <div className="lg:col-span-8 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1 min-w-0 space-y-5">
                 <p className="max-w-[68ch] text-[15px] leading-relaxed text-[#111111]/90 whitespace-pre-line break-words">
                   <RichTextContent
-                    text={event.description || 'Official Film Club REC event for FILM FEST 2027.'}
+                    text={dossierEvent.description || 'Official Film Club REC event for FILM FEST 2027.'}
                     preserveLineBreaks
                   />
                 </p>
-                {event.eligibility && (
+                {dossierEvent.eligibility && (
                   <div className="border-t border-[#111111]/20 pt-4 space-y-1.5">
                     <p className="font-eyebrow text-[#111111]/65">ELIGIBILITY</p>
                     <p className="max-w-[68ch] text-[13.5px] leading-relaxed text-[#111111]/85 break-words">
-                      <RichTextContent text={event.eligibility} preserveLineBreaks />
+                      <RichTextContent text={dossierEvent.eligibility} preserveLineBreaks />
                     </p>
                   </div>
                 )}
-                {event.judging_criteria && event.judging_criteria.length > 0 && (
+                {dossierEvent.judging_criteria && dossierEvent.judging_criteria.length > 0 && (
                   <div className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {event.judging_criteria.map((c, idx) => (
+                    {dossierEvent.judging_criteria.map((c, idx) => (
                       <div
                         key={`${c.label}-${idx}`}
                         className="border border-[#111111]/25 bg-white/45 px-4 py-3.5 flex flex-col justify-between gap-1.5 min-w-0"
@@ -1076,9 +1154,9 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
                 <p className="font-eyebrow text-[#111111]">02 / RULES & REGULATIONS</p>
               </div>
               <div className="lg:col-span-8 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-1 min-w-0">
-                {event.rules && event.rules.length > 0 ? (
+                {dossierEvent.rules && dossierEvent.rules.length > 0 ? (
                   <ol className="divide-y divide-[#111111]/20 border-y border-[#111111]/35">
-                    {event.rules.map((rule, i) => (
+                    {dossierEvent.rules.map((rule, i) => (
                       <li key={i} className="flex items-start gap-3.5 sm:gap-4 py-3 text-[13.5px] leading-relaxed min-w-0">
                         <span className="font-mono text-[11px] text-[#891A20] pt-0.5 shrink-0">
                           {String(i + 1).padStart(2, '0')}
@@ -1107,8 +1185,8 @@ export const EventDossierView: React.FC<EventDossierViewProps> = ({
             <div>
               <p className="font-eyebrow text-[#891A20]">
                 {String(
-                  (event.content_sections && event.content_sections.length > 0
-                    ? event.content_sections.length
+                  (dossierEvent.content_sections && dossierEvent.content_sections.length > 0
+                    ? dossierEvent.content_sections.length
                     : 2) + 1
                 ).padStart(2, '0')}{' '}
                 / OFFICIAL BOOKING

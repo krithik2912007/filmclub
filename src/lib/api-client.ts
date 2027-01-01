@@ -240,6 +240,10 @@ export async function fetchPublicEvents(): Promise<FestivalEvent[]> {
   return apiRequest('/api/events/');
 }
 
+export async function fetchPublicEventDetail(slug: string): Promise<FestivalEvent> {
+  return apiRequest(`/api/events/${encodeURIComponent(slug)}/`);
+}
+
 export async function fetchPublicSchedule(): Promise<ScheduleResponse> {
   return apiRequest('/api/schedule/');
 }
