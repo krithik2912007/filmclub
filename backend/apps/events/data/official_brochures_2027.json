@@ -1,0 +1,1468 @@
+{
+  "schema_version": "1.0",
+  "generated_for": "FILM FEST 2027 (22–23 January 2027, REC Thandalam)",
+  "skipped_documents": [
+    {
+      "source_pdf": "FILM FEST 2027: Registration and payment design review (1 Jan 2027 · Kiki, 10 pages)",
+      "reason": "Technical architecture review document, not an event brochure. Excluded from event content import."
+    }
+  ],
+  "missing_events": [
+    {
+      "target_slug": "cine-props",
+      "official_name": "Cine Props",
+      "reason": "No PDF brochure was attached for Cine Props. Existing database record left untouched."
+    }
+  ],
+  "events": [
+    {
+      "target_slug": "screening-the-marquee",
+      "expected_official_name": "Screening / The Marquee",
+      "source_pdf": "THE MARQUEE – SCREENING (2 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "",
+      "description": "The Marquee is the flagship screening event of FILM FEST 2027, featuring a curated selection of short films by independent and aspiring filmmakers. It provides creators an opportunity to showcase their work before a live audience in the Indoor Auditorium and encourages an appreciation of diverse styles of filmmaking and storytelling.",
+      "eligibility": "Registered teams with permission to screen their short films and any third-party content included.",
+      "rules": [
+        "Submitted short films must be suitable for a college audience.",
+        "Teams must hold permission to screen their films and any third-party content used in them.",
+        "Film files must be submitted along with film title, duration, and team details as instructed by the organising team.",
+        "All submitted film files will be checked and tested prior to screening."
+      ],
+      "judging_criteria": [],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "fee_paise": 50000,
+        "capacity": 30,
+        "capacity_unit": "BOOKINGS",
+        "day": "DAY_2",
+        "time_slot_label": "12:00 PM — 05:00 PM",
+        "venue": "Indoor Auditorium"
+      },
+      "content_sections": [
+        {
+          "id": "marquee-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "The Marquee is the flagship screening event of FILM FEST 2027, featuring a curated selection of short films by independent and aspiring filmmakers. It provides creators an opportunity to showcase their work before a live audience in the Indoor Auditorium and encourages an appreciation of diverse styles of filmmaking and storytelling.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "marquee-c1", "title": "Format", "value": "Offline · Non-Competitive Screening" },
+            { "id": "marquee-c2", "title": "Registration Fee", "value": "₹500 per team" },
+            { "id": "marquee-c3", "title": "Maximum Entries", "value": "30 teams" },
+            { "id": "marquee-c4", "title": "Schedule & Venue", "value": "Day 2 · 12:00 PM – 5:00 PM · Indoor Auditorium" }
+          ]
+        },
+        {
+          "id": "marquee-format",
+          "type": "format",
+          "heading": "Event Structure",
+          "body": "The screening is organised in three sequential stages across two playback slots separated by a 15-minute interval.",
+          "items": [
+            "<b>Film Submission:</b> Registered teams submit their short films along with the film title, duration, and team details before the screening. The organising team reviews entries and prepares the final screening order.",
+            "<b>Screening (2 Slots):</b> Selected short films are screened in the Indoor Auditorium across two slots with a 15-minute interval between them. Each film is introduced before playback and filmmakers are acknowledged during the session.",
+            "<b>Closing:</b> The session concludes with an acknowledgement of participating filmmakers and a vote of thanks."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "marquee-rules",
+          "type": "rules",
+          "heading": "Guidelines & Submission",
+          "body": "Teams must ensure playback readiness before their scheduled slot.",
+          "items": [
+            "All submitted films must be suitable for a college audience.",
+            "Teams must have permission to screen their films and any third-party content used in them.",
+            "Film files must be submitted as instructed by the organising team and checked in advance.",
+            "Registration is completed through the <b>official FILM FEST 2027 website</b>; film submission instructions are shared with registered participants."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "marquee-schedule",
+          "type": "additional",
+          "heading": "Event Schedule (Proposed Flow)",
+          "body": "Indicative running order inside the Day 2 auditorium window (12:00 PM – 5:00 PM).",
+          "items": [
+            "<b>12:00 – 12:20 PM:</b> Registration & Check-in — verify registered teams and arrange audience seating.",
+            "<b>12:20 – 12:30 PM:</b> Introduction — welcome audience and introduce the screening programme.",
+            "<b>12:30 – 2:30 PM:</b> Screening – Slot 1 — screen the first group of selected films in planned order.",
+            "<b>2:30 – 2:45 PM:</b> Interval / Break (15 mins).",
+            "<b>2:45 – 4:45 PM:</b> Screening – Slot 2 — resume screening the remaining selected films.",
+            "<b>4:45 – 5:00 PM:</b> Closing — acknowledge filmmakers and conclude the event."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "marquee-ops",
+          "type": "additional",
+          "heading": "Technical & Event Requirements",
+          "body": "Equipment and coordination notes from the event brochure.",
+          "items": [
+            "Projector, screen, auditorium sound system, and microphones.",
+            "Playback laptop with backup copies of selected films, tested in advance.",
+            "Registration desk, participant list, final screening order, host, and check-in/seating volunteers.",
+            "Post-event attendance record, screened film list, participant/audience feedback, and photographs (with permission)."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 2, 12:00 PM – 5:00 PM, Indoor Auditorium, Offline",
+          "Fee: ₹500 per team; Max entries: 30 teams"
+        ],
+        "missing": [
+          "Event in-charge / coordinator name",
+          "Team min/max member count",
+          "Film runtime limit, video codec/resolution/size limit, and exact submission deadline",
+          "Prize pool (if any — brochure describes screening & acknowledgement only)"
+        ],
+        "conflicts": [
+          "Brochure states 'Registration will be through Google Forms', which conflicts with registration on the official FILM FEST 2027 website.",
+          "Day 2 Indoor Auditorium overlaps with Maaruvedam's description text (which mentions Indoor Auditorium 11:00 AM – 2:00 PM while its header states Main Seminar Hall)."
+        ],
+        "typos_or_unreadable": []
+      }
+    },
+    {
+      "target_slug": "60-second-cinema",
+      "expected_official_name": "60 Second Cinema",
+      "source_pdf": "60 SECOND CINEMA (3 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "₹22,500 Total — Winner: ₹10,000 · 2nd Place: ₹7,500 · 3rd Place: ₹5,000",
+      "description": "In 60 Second Cinema, each team receives an allotted prop 10 days before the event and transforms it into an original 60-second short film. Teams may explore any genre—thriller, comedy, horror, suspense, drama, or fantasy—making the assigned prop central to the story while showcasing imagination, cinematography, and editing.",
+      "eligibility": "Teams of 3–5 members. Original student creations only.",
+      "rules": [
+        "Each team must consist of 3–5 members.",
+        "A prop will be allotted to each team 10 days before the event and must play a significant role in the storyline.",
+        "Any genre is welcome, including thriller, comedy, horror, suspense, drama, or fantasy.",
+        "The final film must not exceed 60 seconds.",
+        "All films must be original creations; plagiarism or direct copying of existing content is strictly prohibited.",
+        "Films must be appropriate for a general audience. Vulgarity, obscenity, sexually explicit content, and inappropriate gestures are strictly prohibited.",
+        "Content promoting violence, discrimination, hatred, substance abuse, or illegal activities will not be accepted.",
+        "Films must not contain offensive language or disrespectful portrayals of individuals, communities, or institutions.",
+        "Each team must submit its final film on the Film Fest Official Website 2 days before the fest and present it on the day of the event.",
+        "The judges' decision will be final and binding."
+      ],
+      "judging_criteria": [
+        { "label": "Creativity and originality", "weight": "" },
+        { "label": "Effective use of the assigned prop", "weight": "" },
+        { "label": "Storytelling and concept", "weight": "" },
+        { "label": "Cinematography and visual composition", "weight": "" },
+        { "label": "Editing and execution", "weight": "" },
+        { "label": "Overall impact", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "capacity": 50,
+        "capacity_unit": "BOOKINGS",
+        "min_team_size": 3,
+        "max_team_size": 5,
+        "day": "DAY_1",
+        "time_slot_label": "11:00 AM — 03:00 PM",
+        "venue": "ANEW 201",
+        "coordinators_brochure_note": "Charunetra"
+      },
+      "content_sections": [
+        {
+          "id": "sixty-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "In 60 Second Cinema, each team is allotted a prop 10 days before the event and challenged to build a creative <b>60-second short film</b> around it. Open to any genre—thriller, comedy, horror, suspense, drama, or fantasy—the goal is to weave the assigned prop meaningfully into the narrative while demonstrating cinematography, editing, and storytelling craft.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "sixty-c1", "title": "Team Size", "value": "3–5 members" },
+            { "id": "sixty-c2", "title": "Maximum Runtime", "value": "60 seconds" },
+            { "id": "sixty-c3", "title": "Capacity", "value": "50 teams (5 batches × 10)" },
+            { "id": "sixty-c4", "title": "Submission Deadline", "value": "2 days before fest" },
+            { "id": "sixty-c5", "title": "Prop Allotment", "value": "10 days before event" },
+            { "id": "sixty-c6", "title": "Total Prize Pool", "value": "₹22,500" }
+          ]
+        },
+        {
+          "id": "sixty-rules",
+          "type": "rules",
+          "heading": "Rules & Content Guidelines",
+          "body": "All entries must follow both general participation rules and general-audience content standards.",
+          "items": [
+            "Each team must consist of <b>3–5 members</b>.",
+            "The prop allotted <b>10 days before the event</b> must play a significant role in the storyline.",
+            "Any genre is permitted, including thriller, comedy, horror, suspense, drama, or fantasy.",
+            "All films must be 100% original creations; plagiarism or direct copying of existing content is strictly prohibited.",
+            "Films must be appropriate for a general audience—vulgarity, obscenity, sexually explicit content, and inappropriate gestures are strictly prohibited.",
+            "Content promoting violence, discrimination, hatred, substance abuse, or illegal activities will not be accepted.",
+            "Films must not contain offensive language or disrespectful portrayals of individuals, communities, or institutions.",
+            "The judges' decision is final and binding."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "sixty-submission",
+          "type": "submission",
+          "heading": "Submission & Presentation",
+          "body": "Each team submits online ahead of the festival and presents their entry live before the judging panel. <i>(Clarification pending: General Rule 5 mentions presenting completed films on event day, while Evaluation 1 specifies submitting on the official website 2 days before the fest.)</i>",
+          "items": [
+            "Submit the final film on the <b>Film Fest Official Website</b> 2 days before the fest.",
+            "Film runtime must <b>not exceed 60 seconds</b>.",
+            "Live slot format: 1-minute film screening followed by a 2-minute team explanation."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "sixty-criteria",
+          "type": "criteria",
+          "heading": "Evaluation Criteria",
+          "body": "Films are judged across six core parameters (exact percentage weightages not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Creativity and originality", "weight": "" },
+            { "label": "Effective use of the assigned prop", "weight": "" },
+            { "label": "Storytelling and concept", "weight": "" },
+            { "label": "Cinematography and visual composition", "weight": "" },
+            { "label": "Editing and execution", "weight": "" },
+            { "label": "Overall impact", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "sixty-schedule",
+          "type": "additional",
+          "heading": "Event Schedule (Day 1 · 22 Jan 2027)",
+          "body": "Running order at ANEW 201 (11:00 AM – 3:00 PM; 30 minutes buffer time listed in brochure).",
+          "items": [
+            "<b>11:00 – 11:05 AM:</b> Welcoming jury and participants.",
+            "<b>11:00 – 11:10 AM:</b> Guideline explanation <i>(note: overlaps welcoming slot in source brochure)</i>.",
+            "<b>11:30 AM – 2:00 PM:</b> Film screening (1 min) + explanation (2 min) for 50 teams <i>(capacity note: 150 min exact with zero transition buffer)</i>.",
+            "<b>2:00 – 2:05 PM:</b> Jury speech.",
+            "<b>2:15 – 2:30 PM:</b> Winner announcement."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "sixty-prizes",
+          "type": "prizes",
+          "heading": "Prizes & Recognition",
+          "body": "Total prize distribution of <b>₹22,500</b>.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "sixty-p1", "title": "Winner (1st Place)", "value": "₹10,000" },
+            { "id": "sixty-p2", "title": "2nd Place", "value": "₹7,500" },
+            { "id": "sixty-p3", "title": "3rd Place", "value": "₹5,000" }
+          ]
+        },
+        {
+          "id": "sixty-ops",
+          "type": "additional",
+          "heading": "Event Requirements & Notes",
+          "body": "Operational details noted in the brochure. Event In-charge listed: Charunetra (not auto-assigned as system account).",
+          "items": [
+            "Props split into 5 batches of 10 teams per batch.",
+            "Google Drive backup folder, score sheets, writing pads, pens, 2 microphones, and guest hospitality."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 1 (22 Jan 2027), 11:00 AM – 3:00 PM, ANEW 201",
+          "Team size: 3–5 members; Capacity: 50 teams; Runtime: max 60 seconds",
+          "Prizes: ₹10,000 / ₹7,500 / ₹5,000 (Total ₹22,500)",
+          "Brochure Event In-charge: Charunetra"
+        ],
+        "missing": [
+          "Registration fee (not specified in PDF — existing DB has ₹200/team)",
+          "Video export format/resolution/file-size requirements",
+          "Scoring percentage weightages"
+        ],
+        "conflicts": [
+          "Timeline overlap: 'Welcoming Jury and participants' (11:00–11:05 AM) overlaps 'Guideline explanation' (11:00–11:10 AM).",
+          "Schedule capacity risk: 50 teams × 3 min = 150 min exactly fills 11:30 AM – 2:00 PM with zero transition buffer.",
+          "Budget/finance flag: Prize pool is ₹22,500 while 50 teams × ₹200 (current DB fee) generates only ₹10,000 — confirm sponsorship or fee.",
+          "Rule wording ambiguity: General Rule 5 says 'present completed films on the day of the event' while Evaluation 1 specifies submitting on the official website 2 days before the fest."
+        ],
+        "typos_or_unreadable": [
+          "Evaluation list skips item number '4' (jumps from 3 to 5)."
+        ]
+      }
+    },
+    {
+      "target_slug": "cine-auction",
+      "expected_official_name": "Cine Auction",
+      "source_pdf": "CINE AUCTION (2 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "₹2,500 Total — Winners: ₹1,250 · Runners-up: ₹750 · 3rd Place: ₹500",
+      "description": "Cine Auction is a team-based strategy event inspired by a film auction. Each team represents its own film franchise and bids from a shared 250-film catalogue using a virtual purse of ₹100 crore to build a balanced 10-film slate, testing teamwork, film knowledge, and decision-making.",
+      "eligibility": "Teams of 3–4 members (maximum 20 teams / 80 total participants).",
+      "rules": [
+        "Each team must consist of 3–4 members.",
+        "Each team must choose a unique franchise name before the auction begins.",
+        "Each team receives a virtual purse of ₹100 crore for bidding and must stay within budget.",
+        "The shared catalogue contains 250 films across five genres (Action, Comedy, Romance, Thriller/Horror, Drama/Fantasy): 125 Tamil + 63 Other Indian + 62 Foreign.",
+        "Each team must build a final collection of 10 films.",
+        "Each team may select a maximum of 3 foreign films.",
+        "Films are classified into four base-price tiers: Marquee (5 cr), Premium (3 cr), Standard (2 cr), and Wild Card (1 cr).",
+        "After the auction, each team presents its final film collection to the judges explaining its selections and how they meet event requirements."
+      ],
+      "judging_criteria": [
+        { "label": "Genre balance", "weight": "" },
+        { "label": "Value for money", "weight": "" },
+        { "label": "Overall collection quality", "weight": "" },
+        { "label": "Presentation", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "fee_paise": 15000,
+        "capacity": 20,
+        "capacity_unit": "BOOKINGS",
+        "min_team_size": 3,
+        "max_team_size": 4,
+        "day": "DAY_1",
+        "time_slot_label": "12:00 PM — 03:00 PM",
+        "venue": "Main Seminar Hall",
+        "coordinators_brochure_note": "Sabarinathan"
+      },
+      "content_sections": [
+        {
+          "id": "auction-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "Cine Auction is a team-based event inspired by a film auction. Each team represents its own film franchise and builds a <b>10-film collection</b> from a shared catalogue of <b>250 films</b> using a virtual purse of <b>₹100 crore</b>, combining cinema knowledge with budget strategy and teamwork.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "auction-c1", "title": "Team Size", "value": "3–4 members" },
+            { "id": "auction-c2", "title": "Capacity", "value": "20 teams (max 80 participants)" },
+            { "id": "auction-c3", "title": "Registration Fee", "value": "₹150 per team" },
+            { "id": "auction-c4", "title": "Virtual Purse", "value": "₹100 crore per team" },
+            { "id": "auction-c5", "title": "Catalogue Size", "value": "250 films (125 Tamil · 63 Other Indian · 62 Foreign)" },
+            { "id": "auction-c6", "title": "Total Prize Pool", "value": "₹2,500" }
+          ]
+        },
+        {
+          "id": "auction-rules",
+          "type": "rules",
+          "heading": "Rules & Franchise Constraints",
+          "body": "Every franchise must obey the roster, budget, and foreign-film limits throughout bidding.",
+          "items": [
+            "Each team must consist of <b>3–4 members</b> and choose a unique franchise name before bidding begins.",
+            "Virtual purse: <b>₹100 crore</b> per team. Teams must stay within their virtual budget while bidding.",
+            "Shared catalogue spans five genres: Action, Comedy, Romance, Thriller/Horror, and Drama/Fantasy (125 Tamil + 63 Other Indian + 62 Foreign).",
+            "Each team must assemble a collection of <b>10 films</b>.",
+            "Maximum of <b>3 foreign films</b> per team.",
+            "After the auction, each team presents its final slate to the judges explaining its picks and compliance with event rules."
+          ],
+          "criteria": [],
+          "cards": [
+            { "id": "auction-t1", "title": "Marquee Tier", "value": "5 crore base" },
+            { "id": "auction-t2", "title": "Premium Tier", "value": "3 crore base" },
+            { "id": "auction-t3", "title": "Standard Tier", "value": "2 crore base" },
+            { "id": "auction-t4", "title": "Wild Card Tier", "value": "1 crore base" }
+          ]
+        },
+        {
+          "id": "auction-criteria",
+          "type": "criteria",
+          "heading": "Presentation & Evaluation Criteria",
+          "body": "Teams present their final 10-film slate for judging on four parameters (percentage weights not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Genre balance", "weight": "" },
+            { "label": "Value for money", "weight": "" },
+            { "label": "Overall collection quality", "weight": "" },
+            { "label": "Presentation", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "auction-schedule",
+          "type": "additional",
+          "heading": "Event Schedule (Day 1 · 22 Jan 2027)",
+          "body": "Scheduled at Main Seminar Hall (check-in begins at 11:30 AM ahead of the 12:00 PM start).",
+          "items": [
+            "<b>11:30 AM – 12:00 PM:</b> Welcome and team check-in.",
+            "<b>12:00 – 12:30 PM:</b> Explain rules and auction process.",
+            "<b>12:30 – 2:20 PM:</b> Film auction.",
+            "<b>2:20 – 2:30 PM:</b> Teams prepare collection presentation.",
+            "<b>2:30 – 2:50 PM:</b> Team presentations.",
+            "<b>2:50 – 3:00 PM:</b> Judges' final scoring and winner announcement."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "auction-prizes",
+          "type": "prizes",
+          "heading": "Prizes & Recognition",
+          "body": "Total prize pool of <b>₹2,500</b> (brochure lists ₹3,000 expected revenue at ₹150 × 20 teams).",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "auction-p1", "title": "Winners (1st Place)", "value": "₹1,250" },
+            { "id": "auction-p2", "title": "Runners-up (2nd Place)", "value": "₹750" },
+            { "id": "auction-p3", "title": "3rd Place", "value": "₹500" }
+          ]
+        },
+        {
+          "id": "auction-ops",
+          "type": "additional",
+          "heading": "Event Requirements & Notes",
+          "body": "Equipment and operational notes from brochure. Event In-charge listed: Sabarinathan (not auto-assigned as system account).",
+          "items": [
+            "Auction paddles and genre-wise film catalogue.",
+            "Laptop, presentation, projector/display, judge score sheets, microphone, and speakers.",
+            "Team list with franchise names and backup copies of catalogue and presentation <i>(note: source PDF sentence is truncated after 'plus an' — pending organiser confirmation)</i>."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 1 (22 Jan 2027), 12:00 PM – 3:00 PM, Main Seminar Hall",
+          "Team size: 3–4 members; Capacity: 20 teams (max 80 participants)",
+          "Fee: ₹150 per team; Prizes: ₹1,250 / ₹750 / ₹500 (Total ₹2,500)",
+          "Brochure Event In-charge: Sabarinathan"
+        ],
+        "missing": [
+          "Scoring percentage weightages",
+          "Minimum bid increment / tie-break auction rule"
+        ],
+        "conflicts": [
+          "Venue naming difference: Brochure says 'Main Seminar Hall'; existing DB says 'Seminar Hall'.",
+          "Schedule publication: Existing DB has is_schedule_published=False and '(Pending Noon Confirmation)'.",
+          "Timeline starts check-in at 11:30 AM, 30 min before the listed 12:00 PM event start time."
+        ],
+        "typos_or_unreadable": [
+          "Page 2 Requirements bullet 6 is truncated mid-sentence: 'Backup copies of the catalogue and presentation, plus an'."
+        ]
+      }
+    },
+    {
+      "target_slug": "living-canvas",
+      "expected_official_name": "Living Canvas",
+      "source_pdf": "LIVING CANVAS (4 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "₹6,000 Total — Winner: ₹3,000 · Runner-up: ₹2,000 · 2nd Runner-up: ₹1,000",
+      "description": "Living Canvas showcases original 2D animated short films on the big screen before a live audience. Open to any genre and visual style, it celebrates imagination, smooth animation, expressive characters, meaningful themes, and sound design.",
+      "eligibility": "Open to individual creators or teams with a maximum of 5 members per team.",
+      "rules": [
+        "Participants may enter individually or as a team of up to 5 members.",
+        "Films must be 3–5 minutes long (including credits) and exported in 1080p MP4 format under 1 GB.",
+        "Any genre is welcome: comedy, drama, action, thriller, or fantasy.",
+        "All elements must be created by the team; copying existing films is not allowed.",
+        "Using AI to generate visuals, animation, scripts, or audio is strictly prohibited.",
+        "File naming format: TeamName_FilmTitle.mp4.",
+        "Content must be suitable for a general college audience—avoid vulgarity, nudity, offensive language, hate speech, discrimination, political references, or disrespectful portrayals.",
+        "Positive social messages (e.g., anti-drug awareness, mental health) are encouraged when depicted responsibly.",
+        "The judges' decision will be final and binding."
+      ],
+      "judging_criteria": [
+        { "label": "Creativity and originality", "weight": "" },
+        { "label": "Storytelling, concept, and meaningful message", "weight": "" },
+        { "label": "2D animation quality and fluidity", "weight": "" },
+        { "label": "Art direction, character design, and visuals", "weight": "" },
+        { "label": "Overall emotional and audience impact", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "fee_paise": 20000,
+        "capacity": 25,
+        "capacity_unit": "BOOKINGS",
+        "min_team_size": 1,
+        "max_team_size": 5,
+        "day": "DAY_1",
+        "time_slot_label": "10:00 AM — 01:00 PM",
+        "venue": "ANEW 101",
+        "coordinators_brochure_note": "Sanjay kumar"
+      },
+      "content_sections": [
+        {
+          "id": "canvas-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "Living Canvas gives creators the chance to screen their original <b>2D animated short film</b> before a live audience. Open to any genre and visual style, it celebrates imagination, expressive character art, smooth animation, meaningful themes, and captivating sound.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "canvas-c1", "title": "Entry Size", "value": "Individual or up to 5 members" },
+            { "id": "canvas-c2", "title": "Duration", "value": "3–5 min (incl. credits)" },
+            { "id": "canvas-c3", "title": "Export Spec", "value": "1080p MP4 · under 1 GB" },
+            { "id": "canvas-c4", "title": "Capacity", "value": "25 teams" },
+            { "id": "canvas-c5", "title": "Registration Fee", "value": "₹200 per team / individual" },
+            { "id": "canvas-c6", "title": "Total Prize Pool", "value": "₹6,000" }
+          ]
+        },
+        {
+          "id": "canvas-rules",
+          "type": "rules",
+          "heading": "Rules & Content Guidelines",
+          "body": "Originality and responsible storytelling are strictly enforced.",
+          "items": [
+            "Participants can enter individually or as a team with a <b>maximum of 5 members</b>.",
+            "Any genre is welcome (comedy, drama, action, thriller, or fantasy).",
+            "Everything must be created by the team. Copying existing films is prohibited.",
+            "<mark>Using AI to generate visuals, animation, scripts, or audio is strictly prohibited.</mark>",
+            "Films must suit a general college audience—avoid vulgarity, nudity, or offensive language.",
+            "Positive social themes (e.g., anti-drug awareness or mental health) are encouraged when handled responsibly without promoting or glorifying harm.",
+            "Hate speech, discrimination, political references, and disrespectful portrayals of any community, individual, or institution are strictly prohibited.",
+            "The judges' decision is final and binding."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "canvas-submission",
+          "type": "submission",
+          "heading": "Submission Guidelines (Deadline Pending Clarification)",
+          "body": "<i>Pending organizer confirmation:</i> The source brochure states two different deadlines (<b>3 days before</b> via Google Drive link in General Rule 6 vs <b>2 days before</b> on the Film Fest Official Website in Evaluation 1). Confirm the final cutoff and channel before uploading.",
+          "items": [
+            "Film length: <b>3 to 5 minutes</b> including credits.",
+            "Format: <b>1080p MP4</b>, under <b>1 GB</b>.",
+            "File name format: <b>TeamName_FilmTitle.mp4</b>.",
+            "Deadline & upload channel: <b>Pending clarification</b> (brochure mentions both <i>at least 3 days before</i> via Google Drive and <i>2 days before</i> via the Film Fest Official Website)."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "canvas-criteria",
+          "type": "criteria",
+          "heading": "Evaluation Criteria",
+          "body": "All submitted films are screened live and evaluated across five criteria (percentage weights not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Creativity and originality", "weight": "" },
+            { "label": "Storytelling, concept, and meaningful message", "weight": "" },
+            { "label": "2D animation quality and fluidity", "weight": "" },
+            { "label": "Art direction, character design, and visuals", "weight": "" },
+            { "label": "Overall emotional and audience impact", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "canvas-schedule",
+          "type": "additional",
+          "heading": "Event Schedule (Day 1 · 22 Jan 2027)",
+          "body": "ANEW 101 · Header lists 10:00 AM – 1:00 PM; timeline table concludes at 1:10 PM (buffer time: 20 mins).",
+          "items": [
+            "<b>10:00 – 10:05 AM:</b> Welcoming jury and participants.",
+            "<b>10:05 – 10:10 AM:</b> Welcome speech and guidelines.",
+            "<b>10:10 AM – 12:40 PM:</b> Screening, intro, and explanation from each team.",
+            "<b>12:40 – 12:50 PM:</b> Judges' speech.",
+            "<b>12:50 – 1:00 PM:</b> Fun activity (Sketch ur polos).",
+            "<b>1:00 – 1:10 PM:</b> Winner announcement."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "canvas-prizes",
+          "type": "prizes",
+          "heading": "Prizes & Recognition",
+          "body": "Total prize distribution of <b>₹6,000</b> (brochure lists ₹5,000 projected registration revenue at ₹200 × 25 teams).",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "canvas-p1", "title": "Winner (1st Place)", "value": "₹3,000" },
+            { "id": "canvas-p2", "title": "Runner-up (2nd Place)", "value": "₹2,000" },
+            { "id": "canvas-p3", "title": "2nd Runner-up (3rd Place)", "value": "₹1,000" }
+          ]
+        },
+        {
+          "id": "canvas-ops",
+          "type": "additional",
+          "heading": "Event Requirements & Notes",
+          "body": "Event In-charge listed in brochure: Sanjay kumar (not auto-assigned as system account).",
+          "items": [
+            "Shared Google Drive submission folder, playback laptop with pre-downloaded films, big display with HDMI/adapter, 2 microphones, printed score sheets, writing pads, pens, and judge hospitality."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 1 (22 Jan 2027), ANEW 101, 25 teams, ₹200 per team/individual",
+          "3–5 min 2D animated film, 1080p MP4 under 1 GB, no AI",
+          "Prizes: ₹3,000 / ₹2,000 / ₹1,000 (Total ₹6,000)",
+          "Brochure Event In-charge: Sanjay kumar"
+        ],
+        "missing": [
+          "Scoring percentage weightages"
+        ],
+        "conflicts": [
+          "Submission deadline conflict: General Rule 6 says '3 days before' (Google Drive) while Evaluation 1 says '2 days before' (Official Website).",
+          "End-time conflict: Header says 10:00 AM – 1:00 PM while Timeline ends at 1:10 PM (plus 20 min buffer).",
+          "Revenue vs prize pool gap: ₹5,000 expected revenue vs ₹6,000 total prize distribution (₹1,000 gap needs sponsorship confirmation).",
+          "Brochure permits individual OR team up to 5 members; DB registration_mode is TEAM (min_team_size=1, max_team_size=5 handles both)."
+        ],
+        "typos_or_unreadable": [
+          "Timeline says 'into + explanation' (corrected to 'intro, and explanation')."
+        ]
+      }
+    },
+    {
+      "target_slug": "theatre",
+      "expected_official_name": "Theatre",
+      "source_pdf": "Curtain Chronicles - THEATRE event Draft (5 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "₹5,000 Cash + Special Awards — Best Individual: ₹2,000 · Best Group: ₹3,000",
+      "description": "Curtain Chronicles — Theatre is a live stage performance event featuring both individual and group acts. Participants may present monologues, skits, short plays, musical performances, dance dramas, mime, and experimental theatre with music, costumes, and props.",
+      "eligibility": "Individual category (up to 15 entries) and Group category (up to 10 entries).",
+      "rules": [
+        "Both original concepts and adaptations are allowed.",
+        "Individual performance duration: 3–5 minutes.",
+        "Group performance duration: 5–8 minutes.",
+        "Stage transition time: 1 minute per performance.",
+        "Participants may use their own costumes and props and are responsible for arranging additional props/costumes.",
+        "Music and audio tracks must be submitted to the organising team beforehand.",
+        "Performances must be appropriate for a college audience and stay strictly within the allotted time.",
+        "Participants must report before their scheduled performance."
+      ],
+      "judging_criteria": [
+        { "label": "Individual — Expression & Emotional Delivery", "weight": "25%" },
+        { "label": "Individual — Creativity & Originality", "weight": "20%" },
+        { "label": "Individual — Storytelling & Concept", "weight": "20%" },
+        { "label": "Individual — Stage Presence & Confidence", "weight": "20%" },
+        { "label": "Individual — Overall Impact", "weight": "15%" },
+        { "label": "Group — Team Coordination & Synchronisation", "weight": "20%" },
+        { "label": "Group — Acting & Expression", "weight": "20%" },
+        { "label": "Group — Storytelling & Concept", "weight": "20%" },
+        { "label": "Group — Stage Presence & Confidence", "weight": "20%" },
+        { "label": "Group — Creativity & Originality", "weight": "20%" }
+      ],
+      "proposed_metadata": {
+        "venue": "Indoor Auditorium",
+        "time_slot_label": "08:30 AM — 01:00 PM"
+      },
+      "content_sections": [
+        {
+          "id": "theatre-overview",
+          "type": "overview",
+          "heading": "Event Overview — Curtain Chronicles",
+          "body": "<b>THEATRE (Curtain Chronicles)</b> is a live stage event celebrating solo and ensemble performance—monologues, skits, short plays, musical theatre, dance dramas, mime, and experimental theatre. Costumes, music, and props are encouraged to bring every story and emotion to life. <i>(Source PDF is marked Draft. Registration tiers shown below reflect brochure draft details and are pending organizer confirmation—existing website booking settings remain unchanged.)</i>",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "theatre-c1", "title": "Individual (Brochure Draft)", "value": "3–5 min · ₹150 · max 15 (pending)" },
+            { "id": "theatre-c2", "title": "Group (Brochure Draft)", "value": "5–8 min · ₹350 · max 10 (pending)" },
+            { "id": "theatre-c3", "title": "Stage Transition", "value": "1 min per performance" },
+            { "id": "theatre-c4", "title": "Venue & Timings (Draft)", "value": "Indoor Auditorium · 8:30 AM – 1:00 PM" }
+          ]
+        },
+        {
+          "id": "theatre-format",
+          "type": "format",
+          "heading": "Event Structure & Categories",
+          "body": "The event runs in two dedicated performance categories.",
+          "items": [
+            "<b>Individual Performance (3–5 mins):</b> Solo acting and monologues, character portrayals, mime and physical theatre, spoken word, and solo musical performances.",
+            "<b>Group Performance (5–8 mins):</b> Short plays and skits, musical theatre combining songs and dance, dance dramas, and experimental creative theatre."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "theatre-rules",
+          "type": "rules",
+          "heading": "Guidelines & Participant Requirements",
+          "body": "Performers must stay within time limits and coordinate audio ahead of the show.",
+          "items": [
+            "Both original concepts and adaptations are allowed.",
+            "Participants must arrange their own costumes and additional props.",
+            "Music and audio tracks must be submitted to the organising team beforehand.",
+            "Performances must be appropriate for a college audience.",
+            "Each performance must stay within its allotted time (1-minute stage transition per act).",
+            "Participants must report prior to their scheduled performance slot."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "theatre-criteria",
+          "type": "criteria",
+          "heading": "Evaluation Criteria (100 Marks Each)",
+          "body": "Individual and Group performances are scored independently out of 100 marks.",
+          "items": [
+            "<b>Individual (100 marks):</b> Expression & Emotional Delivery (25), Creativity & Originality (20), Storytelling & Concept (20), Stage Presence & Confidence (20), Overall Impact (15).",
+            "<b>Group (100 marks):</b> Team Coordination & Synchronisation (20), Acting & Expression (20), Storytelling & Concept (20), Stage Presence & Confidence (20), Creativity & Originality (20)."
+          ],
+          "criteria": [
+            { "label": "Indiv: Expression & Emotional Delivery", "weight": "25%" },
+            { "label": "Indiv: Creativity & Originality", "weight": "20%" },
+            { "label": "Indiv: Storytelling & Concept", "weight": "20%" },
+            { "label": "Indiv: Stage Presence & Confidence", "weight": "20%" },
+            { "label": "Indiv: Overall Impact", "weight": "15%" },
+            { "label": "Group: Coordination & Synchronisation", "weight": "20%" },
+            { "label": "Group: Acting & Expression", "weight": "20%" },
+            { "label": "Group: Storytelling & Concept", "weight": "20%" },
+            { "label": "Group: Stage Presence & Confidence", "weight": "20%" },
+            { "label": "Group: Creativity & Originality", "weight": "20%" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "theatre-schedule",
+          "type": "additional",
+          "heading": "Event Flow (Draft)",
+          "body": "Day TBD in brochure (times corrected note: source table mistakenly wrote AM for 12:10–1:00 PM slots).",
+          "items": [
+            "<b>8:30 – 8:50 AM:</b> Registration & Check-in (20 mins).",
+            "<b>8:50 – 9:00 AM:</b> Introduction & Briefing (10 mins).",
+            "<b>9:00 – 10:30 AM:</b> Individual Performances (90 mins).",
+            "<b>10:30 – 10:40 AM:</b> Break & Stage Preparation (10 mins).",
+            "<b>10:40 AM – 12:10 PM:</b> Group Performances (90 mins).",
+            "<b>12:10 – 12:30 PM:</b> Buffer (20 mins) <i>(written '12:10 - 12:30 AM' in source)</i>.",
+            "<b>12:30 – 12:50 PM:</b> Awards & Prize Distribution (20 mins) <i>(written 'AM' in source)</i>.",
+            "<b>12:50 – 1:00 PM:</b> Vote of Thanks & Closing (10 mins) <i>(written 'AM' in source)</i>."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "theatre-prizes",
+          "type": "prizes",
+          "heading": "Prizes & Special Recognition",
+          "body": "Special recognition awards receive certificates and trophies (estimated total event budget in draft: ₹8,000 including ₹2,000 trophies/certificates and ₹1,000 misc/stage).",
+          "items": [
+            "<b>Special Recognition Awards:</b> Best Actor, Best Original Concept, Best Stage Presence, Best Ensemble Performance, Audience Choice Award (optional)."
+          ],
+          "criteria": [],
+          "cards": [
+            { "id": "theatre-p1", "title": "Best Individual Performance", "value": "₹2,000" },
+            { "id": "theatre-p2", "title": "Best Group Performance", "value": "₹3,000" }
+          ]
+        },
+        {
+          "id": "theatre-ops",
+          "type": "additional",
+          "heading": "Stage & Technical Requirements",
+          "body": "Backstage and venue setup listed in the draft brochure.",
+          "items": [
+            "Stage with basic lighting, sound system/speakers, wireless and wired microphones, playback laptop, judge seating/tables, and green room / backstage prep space.",
+            "Registration desk, backstage volunteers, timekeeper, audio tech support, judges, certificates, trophies, and prize money."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Indoor Auditorium, Offline",
+          "Individual: 3–5 min, ₹150, max 15 entries; Group: 5–8 min, ₹350, max 10 entries; 1 min transition",
+          "Evaluation rubrics (100 marks each for Individual and Group)",
+          "Main prizes: ₹2,000 Best Individual + ₹3,000 Best Group"
+        ],
+        "missing": [
+          "Festival Day ('Date and Day: TBD' in draft brochure)",
+          "Group minimum/maximum team size",
+          "Event in-charge name"
+        ],
+        "conflicts": [
+          "CRITICAL PLATFORM / FEE CONFLICT: Brochure specifies TWO separate entry tiers (Individual ₹150, max 15; Group ₹350, max 10), whereas the existing DB stores a single Event (TEAM, ₹300/team). Do NOT change fee/mode without organizer decision on splitting into two events or updating fee.",
+          "Schedule conflict: Existing DB has DAY_1, 11:00 AM – 2:00 PM; draft brochure says Date TBD, 8:30 AM – 1:00 PM.",
+          "Outdated Google Forms mention for registration and audio track submission."
+        ],
+        "typos_or_unreadable": [
+          "Event Flow table lists '12:10 - 12:30 AM', '12:30 - 12:50 AM', and '12:50 - 1:00 AM' (clearly meant PM)."
+        ]
+      }
+    },
+    {
+      "target_slug": "genreshift",
+      "expected_official_name": "Genreshift",
+      "source_pdf": "GENRE SHIFT (3 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "",
+      "description": "GenreShift is a creative movie poster recreation event where teams reimagine popular movie scenes and posters in a completely different genre—such as comedy, horror, romance, or thriller. Teams plan their concept, photograph the recreated scene using venue props, edit it into a movie poster, and pitch their idea to the judges.",
+      "eligibility": "",
+      "rules": [
+        "Each team picks chits for one movie name and one different genre (no re-picks allowed).",
+        "Teams must stay within the clearly marked venue boundaries allowed for shooting.",
+        "Teams recreate the scene/poster through photography using props and resources available at the venue, then edit it into a movie poster reflecting the assigned genre.",
+        "Each team gets 1 minute to present its poster and explain its creative idea to the judges.",
+        "Final poster files must be collected in the organised folder named by team + movie.",
+        "OD is strictly provided only to participants who attend the event."
+      ],
+      "judging_criteria": [
+        { "label": "Creativity & originality", "weight": "" },
+        { "label": "Resemblance to the original movie", "weight": "" },
+        { "label": "Effective use of props", "weight": "" },
+        { "label": "Editing skills", "weight": "" },
+        { "label": "Representation of the new genre", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "day": "DAY_1",
+        "time_slot_label": "10:00 AM — 02:00 PM",
+        "venue": "ANEW 102"
+      },
+      "content_sections": [
+        {
+          "id": "genre-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "GenreShift is a creative movie poster recreation event where teams give popular movie scenes and posters a brand-new genre—such as comedy, horror, romance, or thriller. Using available props and photography, teams shoot their concept, edit a final movie poster, and deliver a <b>1-minute pitch</b> explaining their creative twist.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "genre-c1", "title": "Mode", "value": "Offline · 6 Levels" },
+            { "id": "genre-c2", "title": "Pitch Limit", "value": "1 minute per team" },
+            { "id": "genre-c3", "title": "Winners", "value": "Top 3 teams (certificates & shoutout)" },
+            { "id": "genre-c4", "title": "Schedule & Venue", "value": "Day 1 · 10:00 AM – 2:00 PM · ANEW 102" }
+          ]
+        },
+        {
+          "id": "genre-rounds",
+          "type": "rounds",
+          "heading": "Event Structure (6 Levels)",
+          "body": "Teams progress sequentially through six timed stages on Day 1 (<i>brochure header lists '22nd January 2026 — Friday', flagged as year typo for Friday, 22 January 2027</i>).",
+          "items": [
+            "<b>Level 1 (10:00 – 10:15 AM):</b> Registration & Team Allocation — briefing on event rules, time limits, boundaries, prop policy, and pitch format.",
+            "<b>Level 2 (10:15 – 10:30 AM):</b> Chit Picking & Task Allocation — each team picks one movie name chit and one different genre chit (logged immediately; no re-picks).",
+            "<b>Level 3 (10:30 AM – 12:00 PM):</b> Scene / Poster Recreation — recreate the movie scene through photography using available props within marked venue boundaries.",
+            "<b>Level 4 (12:00 – 1:00 PM):</b> Editing & Poster Making — edit the photograph into a movie poster matching the assigned genre.",
+            "<b>Level 5 (1:00 – 1:40 PM):</b> Presentation & Judging — show the poster and explain the creative idea in 1 minute.",
+            "<b>Level 6 (1:40 – 2:00 PM):</b> Results & Closing — judges select Top 3 teams, followed by announcement and closing (buffer time included)."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "genre-rules",
+          "type": "rules",
+          "heading": "Rules & Guidelines",
+          "body": "Additional participation requirements documented in the brochure.",
+          "items": [
+            "Registration is completed through the <b>official FILM FEST 2027 website</b>.",
+            "Chit picks are final and logged immediately—<b>no re-picks</b>.",
+            "Shooting is restricted to clearly marked venue floors/areas.",
+            "Submit final poster files named by <b>team + movie</b> into the organiser folder.",
+            "OD is provided strictly for participants who attend the event."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "genre-criteria",
+          "type": "criteria",
+          "heading": "Evaluation Criteria",
+          "body": "Entries are judged across five areas (percentage weightages not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Creativity & originality", "weight": "" },
+            { "label": "Resemblance to the original movie", "weight": "" },
+            { "label": "Effective use of props", "weight": "" },
+            { "label": "Editing skills", "weight": "" },
+            { "label": "Representation of the new genre", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "genre-ops",
+          "type": "additional",
+          "heading": "On-Day Setup & Logistics",
+          "body": "Organiser requirements noted in the brochure.",
+          "items": [
+            "Separate chit boxes for movie names and themes/genres, marked shooting boundaries, mic/speaker system, projector/screen, chairs, score sheets, and backup laptop/mic.",
+            "Post-event deliverables: organized poster folder, compiled scores, certificates, event photos, and short feedback form."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "ANEW 102, 10:00 AM – 2:00 PM, Offline, 6 levels, 1-min pitch, Top 3 teams, OD provided"
+        ],
+        "missing": [
+          "Registration fee (DB currently has ₹150/team)",
+          "Maximum participating teams / capacity",
+          "Team min/max member size",
+          "Prize amounts (mentions certificates & shoutout only)",
+          "Event in-charge name",
+          "Scoring percentage weightages",
+          "Bring-your-own camera/laptop/editing software rules"
+        ],
+        "conflicts": [
+          "CRITICAL YEAR TYPO: Brochure states '22nd January 2026 — Friday' instead of '22 January 2027 — Friday' (Jan 22, 2027 is Friday; Jan 22, 2026 was Thursday).",
+          "Outdated Google Form mention in Registration section."
+        ],
+        "typos_or_unreadable": [
+          "Repeated ':>' arrows instead of colons throughout brochure."
+        ]
+      }
+    },
+    {
+      "target_slug": "verse-to-vision",
+      "expected_official_name": "Verse to Vision",
+      "source_pdf": "VERSE TO VISION (2 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "",
+      "description": "Verse to Vision is a music-based storytelling event in which teams transform song lyrics from a curated genre-wise playlist into a 2–3 minute visual narrative or performance, celebrating musical interpretation, storytelling, and creative visual expression.",
+      "eligibility": "Expected 15–20 teams with 2–4 members per team.",
+      "rules": [
+        "Each entry must be 2–3 minutes long and based on a song chosen from the curated playlist provided by the organising team.",
+        "The interpretation must be original and suitable for a college audience.",
+        "Each team receives a 4-minute total slot including presentation and transition time.",
+        "Teams presenting recorded visuals should keep their files ready before their slot; live performances must be ready on cue."
+      ],
+      "judging_criteria": [
+        { "label": "Storytelling", "weight": "" },
+        { "label": "Creativity", "weight": "" },
+        { "label": "Execution", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "capacity": 20,
+        "capacity_unit": "BOOKINGS",
+        "min_team_size": 2,
+        "max_team_size": 4,
+        "day": "DAY_2",
+        "time_slot_label": "09:00 AM — 12:00 PM",
+        "venue": "ANEW 102"
+      },
+      "content_sections": [
+        {
+          "id": "verse-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "Verse to Vision is a music-based storytelling event where teams choose a song from a curated, genre-categorised playlist and transform its lyrics into a <b>2–3 minute visual narrative or live performance</b>.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "verse-c1", "title": "Team Size", "value": "2–4 members" },
+            { "id": "verse-c2", "title": "Expected Capacity", "value": "15–20 teams" },
+            { "id": "verse-c3", "title": "Entry Duration", "value": "2–3 min (4-min slot w/ transition)" },
+            { "id": "verse-c4", "title": "Schedule & Venue", "value": "Day 2 · 9:00 AM – 12:00 PM · ANEW 102" }
+          ]
+        },
+        {
+          "id": "verse-rounds",
+          "type": "rounds",
+          "heading": "Event Structure (4 Stages)",
+          "body": "The proposed event window moves teams from playlist selection straight through live presentation and judging.",
+          "items": [
+            "<b>1. Song Selection:</b> Teams select a song from the curated playlist provided by the organising team.",
+            "<b>2. Narrative Preparation:</b> Teams develop a 2–3 minute visual narrative or performance inspired by their chosen song's lyrics.",
+            "<b>3. Presentation:</b> Each team presents before the judges inside a proposed 4-minute slot (including transitions).",
+            "<b>4. Evaluation & Results:</b> Top three entries are selected based on storytelling, creativity, and execution, and announced at closing."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "verse-rules",
+          "type": "rules",
+          "heading": "Guidelines (Proposed)",
+          "body": "All guidelines below are marked as proposed in the source brochure.",
+          "items": [
+            "Each entry must be <b>2–3 minutes long</b> and based on a song from the curated playlist.",
+            "The interpretation must be original and suitable for a college audience.",
+            "Teams presenting recorded visuals must keep files ready before their slot; live performances must be ready on cue."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "verse-criteria",
+          "type": "criteria",
+          "heading": "Evaluation Criteria",
+          "body": "Top three entries are chosen on three core areas (percentage weights not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Storytelling", "weight": "" },
+            { "label": "Creativity", "weight": "" },
+            { "label": "Execution", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "verse-schedule",
+          "type": "additional",
+          "heading": "Event Flow (Day 2 · Proposed)",
+          "body": "Proposed running order at ANEW 102 (9:00 AM – 12:00 PM).",
+          "items": [
+            "<b>9:00 – 9:15 AM:</b> Check-in & Briefing.",
+            "<b>9:15 – 9:25 AM:</b> Song Selection from curated playlist.",
+            "<b>9:25 – 10:20 AM:</b> Preparation (55 mins).",
+            "<b>10:20 – 11:40 AM:</b> Presentations (up to 20 teams, 4 min/team incl. transitions).",
+            "<b>11:40 – 11:55 AM:</b> Evaluation (judges finalise top three).",
+            "<b>11:55 AM – 12:00 PM:</b> Results & Closing."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "verse-ops",
+          "type": "additional",
+          "heading": "On-Day & Post-Event Requirements",
+          "body": "Technical and administrative requirements from the brochure.",
+          "items": [
+            "Curated playlist, laptop, projector, screen, speakers, and microphones (playback tested in advance).",
+            "Participant list, presentation order, judges, evaluation sheets, host/timekeeper, and coordination volunteers.",
+            "Post-event attendance, evaluation records, top-three list, feedback, and event photographs (with permission)."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 2, ANEW 102, 9:00 AM – 12:00 PM",
+          "15–20 teams expected, 2–4 members per team",
+          "2–3 min entry (4-min slot incl. transition)"
+        ],
+        "missing": [
+          "Registration fee ('to be confirmed by the organising team' — DB has ₹200/team)",
+          "Prize amounts (mentions top three entries only)",
+          "Event in-charge name",
+          "Scoring percentage weightages",
+          "Exact date string (says 'Day: 2', implying 23 Jan 2027)"
+        ],
+        "conflicts": [
+          "Brochure marks mode ('Offline (proposed)') and guidelines ('PROPOSED') as pending final confirmation."
+        ],
+        "typos_or_unreadable": []
+      }
+    },
+    {
+      "target_slug": "maaruvedam",
+      "expected_official_name": "Maaruvedam",
+      "source_pdf": "MAARUVEDAM (3 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "₹4,000 Total — Winner: ₹2,000 · 2nd Place: ₹1,500 · 3rd Place: ₹500",
+      "description": "Maaruvedam is an individual cinema-themed fashion runway event where participants bring iconic characters from Kollywood, Bollywood, Hollywood, or any other film industry to life through costumes, styling, expressions, signature mannerisms, and stage presence.",
+      "eligibility": "Individual participation only. Theme: Worldwide Cinema Characters.",
+      "rules": [
+        "The theme is Worldwide Cinema Characters—participants may portray iconic characters from any film industry and genre.",
+        "Each participant must perform individually.",
+        "Participants must arrange their own costumes, accessories, makeup, and necessary materials.",
+        "Participants must portray a recognisable movie character through appearance, expressions, signature mannerisms, and walk.",
+        "Cross-gender character portrayals are permitted, provided costume and presentation remain appropriate.",
+        "Costumes must be decent, appropriate, and suitable for a college-level event—revealing, vulgar, offensive, discriminatory, or disrespectful outfits/portrayals are strictly prohibited.",
+        "Avoid inappropriate language, gestures, or dialogues during the presentation.",
+        "Props and accessories must be safe and must not include real weapons or dangerous objects.",
+        "Optional background/character theme music (audio) must be submitted before the event through the website.",
+        "Short character dialogues or signature expressions may be incorporated within the allotted time limit (2 minutes per participant in timeline).",
+        "Participants must report to the venue by 9:30 AM (green room provided)."
+      ],
+      "judging_criteria": [
+        { "label": "Costume accuracy and character resemblance", "weight": "" },
+        { "label": "Creativity and originality", "weight": "" },
+        { "label": "Character portrayal and expressions", "weight": "" },
+        { "label": "Confidence and runway presence", "weight": "" },
+        { "label": "Overall presentation and audience engagement", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "INDIVIDUAL",
+        "min_team_size": 1,
+        "max_team_size": 1,
+        "day": "DAY_2",
+        "time_slot_label": "11:00 AM — 02:00 PM",
+        "venue": "Main Seminar Hall",
+        "coordinators_brochure_note": "Anirudh"
+      },
+      "content_sections": [
+        {
+          "id": "maaru-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "Maaruvedam is a solo cinema-themed fashion runway event celebrating <b>Worldwide Cinema Characters</b>. Step into any iconic character from Kollywood, Bollywood, Hollywood, or world cinema through costume, styling, signature mannerisms, dialogue, and commanding runway presence.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "maaru-c1", "title": "Entry Mode", "value": "Individual only" },
+            { "id": "maaru-c2", "title": "Reporting Time", "value": "9:30 AM (green room provided)" },
+            { "id": "maaru-c3", "title": "Runway Slot", "value": "~2 min per participant" },
+            { "id": "maaru-c4", "title": "Capacity (Pending Confirmation)", "value": "35 (header) vs 25 (description)" },
+            { "id": "maaru-c5", "title": "Venue (Pending Confirmation)", "value": "Main Seminar Hall vs Indoor Auditorium" },
+            { "id": "maaru-c6", "title": "Total Prize Pool", "value": "₹4,000" }
+          ]
+        },
+        {
+          "id": "maaru-rules",
+          "type": "rules",
+          "heading": "General, Costume & Content Guidelines",
+          "body": "Safety, appropriateness, and faithful character portrayal are essential.",
+          "items": [
+            "Theme: <b>Worldwide Cinema Characters</b> (any film industry, any genre). Individual entries only.",
+            "Participants must arrange their own costumes, accessories, makeup, and materials.",
+            "Cross-gender character portrayals are permitted if costume and presentation remain appropriate.",
+            "Costumes must be decent and college-appropriate; revealing, vulgar, offensive, discriminatory, or disrespectful elements are strictly prohibited.",
+            "Inappropriate language, gestures, or dialogues are not allowed.",
+            "Props and accessories must be safe—<mark>no real weapons or dangerous objects</mark>."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "maaru-submission",
+          "type": "submission",
+          "heading": "Performance & Audio Guidelines",
+          "body": "Coordinate runway music ahead of festival day.",
+          "items": [
+            "Optional background or character theme music must be submitted before the event through the <b>official website</b> (audio).",
+            "Short character dialogues or signature expressions may be included.",
+            "Keep performances within the allotted time limit specified by organisers (timeline lists 2 minutes per participant).",
+            "Report to the venue by <b>9:30 AM</b> — green room access will be provided."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "maaru-criteria",
+          "type": "criteria",
+          "heading": "Judging Criteria",
+          "body": "Entries are evaluated across five parameters (percentage weights not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Costume accuracy and character resemblance", "weight": "" },
+            { "label": "Creativity and originality", "weight": "" },
+            { "label": "Character portrayal and expressions", "weight": "" },
+            { "label": "Confidence and runway presence", "weight": "" },
+            { "label": "Overall presentation and audience engagement", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "maaru-schedule",
+          "type": "additional",
+          "heading": "Event Schedule (Day 2 · 23 Jan 2027)",
+          "body": "11:00 AM – 2:00 PM (45 minutes buffer time noted; reporting at 9:30 AM).",
+          "items": [
+            "<b>9:30 AM:</b> Participant reporting & green room preparation.",
+            "<b>11:00 – 11:10 AM:</b> Welcome speech and jury introduction.",
+            "<b>11:10 – 11:15 AM:</b> Emcee engagement with the audience.",
+            "<b>11:30 AM – 12:45 PM:</b> Runway walk + character explanation (2 minutes each).",
+            "<b>12:50 – 12:55 PM:</b> Jury speech.",
+            "<b>1:00 – 1:15 PM:</b> Winner announcement."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "maaru-prizes",
+          "type": "prizes",
+          "heading": "Prizes & Recognition",
+          "body": "Total cash prize pool of <b>₹4,000</b>.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "maaru-p1", "title": "Winner (1st Place)", "value": "₹2,000" },
+            { "id": "maaru-p2", "title": "2nd Place", "value": "₹1,500" },
+            { "id": "maaru-p3", "title": "3rd Place", "value": "₹500" }
+          ]
+        },
+        {
+          "id": "maaru-ops",
+          "type": "additional",
+          "heading": "Event Requirements & Notes",
+          "body": "Brochure Event In-charge: Anirudh (not auto-assigned as system account).",
+          "items": [
+            "Google Drive folder for audio files, 3 microphones, judge score sheets/pens/writing pads, and guest hospitality (coffee and snacks)."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 2 (23 Jan 2027), 11:00 AM – 2:00 PM, Individual only, reporting 9:30 AM",
+          "Prizes: ₹2,000 / ₹1,500 / ₹500 (Total ₹4,000)",
+          "Brochure Event In-charge: Anirudh"
+        ],
+        "missing": [
+          "Registration fee (not listed in PDF — existing DB has ₹100/individual)",
+          "Audio file format / duration / submission deadline",
+          "Scoring percentage weightages"
+        ],
+        "conflicts": [
+          "INTERNAL CAPACITY CONFLICT: Brochure header says '35 individuals' while description paragraph says 'maximum of 25 participants'.",
+          "INTERNAL VENUE CONFLICT: Brochure header says 'Main Seminar Hall' while description paragraph says 'Indoor Auditorium' (which overlaps The Marquee – Screening 12:00 PM – 5:00 PM on Day 2!).",
+          "Existing DB has 2 bookings for Maaruvedam — preserved untouched."
+        ],
+        "typos_or_unreadable": [
+          "Minor phrasing typo in Performance Guideline 1: 'during their runway walk be submitted before the event through the website( audio ).'"
+        ]
+      }
+    },
+    {
+      "target_slug": "cine-quest",
+      "expected_official_name": "Cine Quest",
+      "source_pdf": "CINEQUEST – ONLY FOR THE OBSESSED (3 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "₹1,800 Total — Winner: ₹800 · Runner-up: ₹600 · 2nd Runner-up: ₹400",
+      "description": "CineQuest — Only For The Obsessed is a fast-paced cinema quiz testing knowledge of movies, directors, iconic scenes, cinematography, and film trivia across Tamil cinema, Hollywood, and other Indian film industries.",
+      "eligibility": "Individual participants or teams of 2 members.",
+      "rules": [
+        "Participants can register individually or as a team of 2 members.",
+        "Each participant/team answers 30 questions in total: 15 Tamil Cinema, 8 Hollywood, and 7 Other Indian Cinema (Malayalam, Telugu, Hindi, etc.).",
+        "Each question has a strict time limit of 15 seconds (total answering time: 7.5 minutes per team).",
+        "Mobile phones and internet searches are strictly prohibited during the quiz.",
+        "Only one answer is accepted per participant/team for each question.",
+        "Answers submitted after the time limit will not be accepted.",
+        "Scoring: +1 point per correct answer; 0 points for incorrect or unanswered questions (no negative marking).",
+        "In case of a tie, additional tie-breaker questions will be conducted."
+      ],
+      "judging_criteria": [
+        { "label": "Tamil Cinema (15 Questions · 1 pt each)", "weight": "50%" },
+        { "label": "Hollywood (8 Questions · 1 pt each)", "weight": "26.67%" },
+        { "label": "Other Indian Cinema (7 Questions · 1 pt each)", "weight": "23.33%" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "fee_paise": 15000,
+        "capacity": 20,
+        "capacity_unit": "BOOKINGS",
+        "min_team_size": 1,
+        "max_team_size": 2,
+        "day": "DAY_1",
+        "time_slot_label": "10:00 AM — 02:00 PM",
+        "venue": "ANEW",
+        "coordinators_brochure_note": "RAKSHANATH"
+      },
+      "content_sections": [
+        {
+          "id": "quest-overview",
+          "type": "overview",
+          "heading": "Event Overview — Only For The Obsessed",
+          "body": "<b>CINEQUEST</b> is a fun, fast-paced movie quiz testing your command over movies, directors, famous scenes, cinematography, and film trivia across Tamil, Hollywood, and Indian cinema.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "quest-c1", "title": "Entry Size", "value": "Individual or team of 2" },
+            { "id": "quest-c2", "title": "Registration Fee", "value": "₹150 (individual or team of 2)" },
+            { "id": "quest-c3", "title": "Total Questions", "value": "30 questions" },
+            { "id": "quest-c4", "title": "Time Limit", "value": "15 sec / question (7.5 min total)" },
+            { "id": "quest-c5", "title": "Proposed Capacity", "value": "15–20 teams" },
+            { "id": "quest-c6", "title": "Total Prize Pool", "value": "₹1,800" }
+          ]
+        },
+        {
+          "id": "quest-rules",
+          "type": "rules",
+          "heading": "Quiz Rules & Question Breakdown",
+          "body": "Strictly timed offline cinema quiz with zero external assistance.",
+          "items": [
+            "Register individually or in a <b>team of 2 members</b> (same fee: ₹150).",
+            "Total of <b>30 questions</b> covering Tamil Cinema (15), Hollywood (8), and Other Indian Cinema — Malayalam, Telugu, Hindi, etc. (7).",
+            "<b>15 seconds per question</b>; answers submitted after the buzzer/limit will not be accepted.",
+            "Only <b>one answer</b> per team/individual per question.",
+            "<mark>Mobile phones and internet searches are strictly prohibited.</mark>"
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "quest-criteria",
+          "type": "criteria",
+          "heading": "Scoring & Question Weightage",
+          "body": "Each correct answer awards <b>1 point</b>; incorrect or unanswered questions receive 0 points. Ties are resolved via additional tie-breaker questions.",
+          "items": [],
+          "criteria": [
+            { "label": "Tamil Cinema (15 Questions)", "weight": "50%" },
+            { "label": "Hollywood (8 Questions)", "weight": "26.67%" },
+            { "label": "Other Indian Cinema (7 Questions)", "weight": "23.33%" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "quest-schedule",
+          "type": "additional",
+          "heading": "Event Schedule (Day 1 · 22 Jan 2027)",
+          "body": "Venue listed as ANEW (specific room number pending). <i>Note: Source PDF had AM typos for afternoon slots 12:50–1:45 PM.</i>",
+          "items": [
+            "<b>9:30 – 10:00 AM:</b> Welcoming participants and seating.",
+            "<b>10:00 – 10:20 AM:</b> Welcome speech and explanation of rules.",
+            "<b>10:20 AM – 12:50 PM:</b> CineQuest quiz <i>(written '12:50 AM' in source)</i>.",
+            "<b>12:50 – 1:20 PM:</b> Score calculation <i>(written 'AM' in source)</i>.",
+            "<b>1:20 – 1:45 PM:</b> Tie-breaker round (if required) <i>(written '01:20 AM' in source)</i>.",
+            "<b>1:45 – 2:00 PM:</b> Winner announcement and prize distribution."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "quest-prizes",
+          "type": "prizes",
+          "heading": "Prizes & Recognition",
+          "body": "Total cash prize pool of <b>₹1,800</b>.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "quest-p1", "title": "Winner (1st Place)", "value": "₹800" },
+            { "id": "quest-p2", "title": "Runner-up (2nd Place)", "value": "₹600" },
+            { "id": "quest-p3", "title": "2nd Runner-up (3rd Place)", "value": "₹400" }
+          ]
+        },
+        {
+          "id": "quest-ops",
+          "type": "additional",
+          "heading": "Event Requirements & Notes",
+          "body": "Brochure Event In-charge: RAKSHANATH (not auto-assigned as system account).",
+          "items": [
+            "Laptop with quiz presentation, projector/screen, microphone and speakers, prepared question deck & answer sheets, timer, score sheets, tables/chairs, and guest refreshments."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "Day 1 (22 Jan 2027), 10:00 AM – 2:00 PM, Fee ₹150 (individual or team of 2)",
+          "30 questions (15 Tamil, 8 Hollywood, 7 Other Indian), 15s/question, +1/0 scoring",
+          "Prizes: ₹800 / ₹600 / ₹400 (Total ₹1,800)",
+          "Brochure Event In-charge: RAKSHANATH"
+        ],
+        "missing": [
+          "Exact ANEW room number (says 'ANEW' only; note ANEW 101, 102, 103, and 201 are used on Day 1 by Living Canvas, Genreshift, Crossover Chaos [in DB], and 60 Second Cinema!)"
+        ],
+        "conflicts": [
+          "Existing DB has day=UNSCHEDULED, venue='', time_slot_label='' — confirm exact ANEW room before publishing schedule.",
+          "Brochure allows individual OR team of 2 (same ₹150 fee); DB is TEAM mode (min=1, max=2 covers both)."
+        ],
+        "typos_or_unreadable": [
+          "Timeline table prints '10:20 AM – 12:50 AM', '12:50AM – 01:20 AM', and '01:20 AM – 01:45 PM' (clearly meant PM)."
+        ]
+      }
+    },
+    {
+      "target_slug": "crossover-chaos",
+      "expected_official_name": "Crossover Chaos",
+      "source_pdf": "Crossover Chaos (2 pages)",
+      "mapping_confidence": "EXACT",
+      "prize_pool": "",
+      "description": "Crossover Chaos challenges editing teams to combine two random scenes from different movies into one seamless, continuous 1–2 minute story—strengthening video editing, continuity, storytelling, and creative thinking under a 2-hour sprint.",
+      "eligibility": "Teams of 4 members (expected 20 groups).",
+      "rules": [
+        "Participants register as teams of 4 members.",
+        "Two random movie scenes are assigned to each team on the day of the event.",
+        "Editing Round duration: 2 hours (10:30 AM – 12:30 PM) to merge both scenes into one continuous story (1–2 minutes long).",
+        "Final video must be exported and uploaded in MP4 format during the submission window (12:30 – 12:45 PM).",
+        "Edited films must be suitable for a college audience.",
+        "Teams must hold screening permission and submit any third-party content used for pre-screening checks as instructed by organisers."
+      ],
+      "judging_criteria": [
+        { "label": "Continuity", "weight": "" },
+        { "label": "Creativity", "weight": "" },
+        { "label": "Editing quality", "weight": "" }
+      ],
+      "proposed_metadata": {
+        "registration_mode": "TEAM",
+        "fee_paise": 15000,
+        "capacity": 20,
+        "capacity_unit": "BOOKINGS",
+        "min_team_size": 4,
+        "max_team_size": 4,
+        "day": "DAY_2",
+        "time_slot_label": "10:00 AM — 02:00 PM",
+        "venue": "ANEW 103"
+      },
+      "content_sections": [
+        {
+          "id": "cross-overview",
+          "type": "overview",
+          "heading": "Event Overview",
+          "body": "In Crossover Chaos, each team receives <b>two random scenes from different movies</b> and has <b>2 hours</b> to edit and blend them into one seamless, continuous <b>1–2 minute crossover story</b>—testing editing craft, visual continuity, and creative storytelling.",
+          "items": [],
+          "criteria": [],
+          "cards": [
+            { "id": "cross-c1", "title": "Team Size", "value": "4 members" },
+            { "id": "cross-c2", "title": "Registration Fee", "value": "₹150 per group" },
+            { "id": "cross-c3", "title": "Expected Capacity", "value": "20 groups" },
+            { "id": "cross-c4", "title": "Editing Sprint", "value": "2 hours (1–2 min MP4 cut)" },
+            { "id": "cross-c5", "title": "Brochure Date & Venue", "value": "Brochure: Day 2 · ANEW 103 (Day pending)" }
+          ]
+        },
+        {
+          "id": "cross-rounds",
+          "type": "rounds",
+          "heading": "Event Structure & Timeline",
+          "body": "Full timed flow (10:00 AM – 2:00 PM). <i>Pending organizer confirmation: brochure lists Day 2 (23 Jan 2027), while the current website schedule lists Day 1 (22 Jan 2027). Existing festival day is unchanged.</i>",
+          "items": [
+            "<b>10:00 – 10:15 AM:</b> Reporting & Briefing — attendance check, seating, and rules.",
+            "<b>10:15 – 10:30 AM:</b> Clip Distribution — two random movie scenes assigned to each team.",
+            "<b>10:30 AM – 12:30 PM:</b> Editing Round (2 Hours) — merge both scenes into one continuous 1–2 minute story.",
+            "<b>12:30 – 12:45 PM:</b> Submission — export and upload final video in <b>MP4</b> format.",
+            "<b>12:45 – 1:45 PM:</b> Screening & Judging — live playback and evaluation.",
+            "<b>1:45 – 2:00 PM:</b> Results — winner announcement and wrap-up."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "cross-rules",
+          "type": "rules",
+          "heading": "Rules & Guidelines",
+          "body": "All edits must pass content and pre-screening checks.",
+          "items": [
+            "Teams consist of <b>4 members</b>.",
+            "Final video length: <b>1–2 minutes</b> in <b>MP4 format</b>.",
+            "Submitted films must be suitable for a college audience.",
+            "Third-party content used in the final edit must be submitted as instructed and checked before screening."
+          ],
+          "criteria": [],
+          "cards": []
+        },
+        {
+          "id": "cross-criteria",
+          "type": "criteria",
+          "heading": "Evaluation Criteria",
+          "body": "Judges evaluate entries across three core dimensions (percentage weights not specified in brochure).",
+          "items": [],
+          "criteria": [
+            { "label": "Continuity", "weight": "" },
+            { "label": "Creativity", "weight": "" },
+            { "label": "Editing quality", "weight": "" }
+          ],
+          "cards": []
+        },
+        {
+          "id": "cross-ops",
+          "type": "additional",
+          "heading": "Event Requirements & Notes",
+          "body": "Operational details listed in the brochure.",
+          "items": [
+            "Projector, screen, auditorium sound system/microphones, playback laptop with backup copies of scenes, all tested in advance.",
+            "Registration desk, final screening order, host, and check-in/tech volunteers.",
+            "Post-event attendance record, list of edited videos, feedback, and photographs (with permission)."
+          ],
+          "criteria": [],
+          "cards": []
+        }
+      ],
+      "validation_notes": {
+        "confirmed": [
+          "ANEW 103, 10:00 AM – 2:00 PM, Offline, teams of 4 members, ₹150/group, 20 groups expected",
+          "2-hour editing sprint, 1–2 minute MP4 export"
+        ],
+        "missing": [
+          "Prize pool / prize amounts",
+          "Event in-charge name",
+          "Scoring percentage weightages",
+          "Bring-your-own laptop / software / storage device instructions"
+        ],
+        "conflicts": [
+          "CRITICAL DAY CONFLICT: Brochure specifies 'DAY 2 - 23rd of January, 2027', whereas existing DB has DAY_1 (22 Jan 2027). Confirm before changing schedule!",
+          "Outdated Google Forms mention in Registration section."
+        ],
+        "typos_or_unreadable": [
+          "Missing dash in '1:45 PM 2:00 PM'."
+        ]
+      }
+    }
+  ]
+}
